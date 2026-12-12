@@ -8,9 +8,10 @@
 > Res, at 60, 118 and 144 fps. A still picture comes through bit for bit at every setting,
 > and a frozen one holds bit for bit. A moving thing is stretched and leaned by the closed
 > form, within its derived bound. 19 negative controls and 34 one-character mutants prove
-> the checks can fail. 0.1.0 has been run in Resolume Arena once, on a Mac, which found
-> the two bugs 0.1.1 fixes; 0.1.1 itself has not. The full rundown is under
-> [Status](#status).
+> the checks can fail. In **Resolume Arena 7.29.0 on macOS**, 0.1.0 showed two bugs and
+> 0.1.1 was run again to confirm the fix: one 257 MB ring at Arena's ~120 fps, Freeze bit
+> for bit, and the delay at 1.503 s a frame height against Depth 1.50. The full rundown
+> is under [Status](#status).
 
 Every pixel on its own delay line, as an FFGL effect for [Resolume](https://resolume.com)
 Arena and Avenue. Put a camera on someone and they melt: their head is now, their feet
@@ -89,11 +90,11 @@ History 2 s at Half.
 
 ## Status
 
-**v0.1.1**, not released. Measured offline on one Mac.
+**v0.1.1**, not released. Measured offline on one Mac, and in Arena 7.29.0 on the same Mac.
 
 ### What Arena found in 0.1.0, and what 0.1.1 changes
 
-Allan ran 0.1.0 in Arena 7.29.0 on this Mac (2026-12-12, driven over REST):
+0.1.0 was run in Arena 7.29.0 on this Mac (2026-12-12, driven over REST):
 
 - **The ring broke its memory limit on a 120 Hz display.** Arena drove the plugin at
   about 118 fps. At the defaults (History 2 s, Half, 1080p) the ring grew to 304 frames,
@@ -112,6 +113,27 @@ the default is 257 MB at 60, 118, 144 or 240 fps, and a host that switches from 
 120 fps keeps its ring. The cost: on a host faster than 60 fps, the delayed parts of the
 picture move 60 times a second (Blend still interpolates between recorded moments; the
 undelayed part, d = 0, is always the clip now). No new controls.
+
+### 0.1.1 in Arena 7.29.0, on macOS (2026-12-12)
+
+The same run again on the 0.1.1 universal bundle, Arena again at about 120 fps, on
+Resolume's `Beat 001.mov`, frames read back with Arena's full-resolution monitor
+snapshots:
+
+- **One ring, and it stays put**: 130 frames, **257 MB**, allocated once and never again
+  over more than two minutes of playback. The only reallocations were the ones asked
+  for: History Res Quarter (64 MB) and a longer History, each back to 257 MB when
+  restored.
+- **Freeze holds bit for bit**: recorded moving, then frozen and paused, five snapshot
+  pairs over 3 s were identical in every pixel on Vertical, Radial, Luma and Diagonal,
+  and the frozen picture is a real smear (mean 13.3 levels from the clip under it).
+- **The delay is by the clock**: a colour inversion switched on before Delayline, on a
+  paused clip, reached each row at **1.503 s** a frame height against Depth 1.50.
+- **Every control acts in Arena's output**, each in its own map against a zero noise
+  floor: Map, Depth, Blend, Invert, Quantise, Angle, Centre X, Centre Y, Map Scale (Noise
+  and Bands), Map Smooth, Drift and Mix; History and History Res by the ring they
+  allocate. All 20 parameters as declared, every default as the harness lists it.
+- Nothing from Delayline in Arena's log.
 
 ### Measured offline, on macOS
 

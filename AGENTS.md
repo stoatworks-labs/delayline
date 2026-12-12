@@ -338,10 +338,11 @@ them. That run exits 1 on purpose.
 
 ## Not done
 
-- **0.1.1 has not been in Resolume.** 0.1.0 was run in Arena 7.29.0 on this Mac by
-  Allan (2026-12-12), which is where the two bugs above came from; the fix is measured
-  offline only, against a synthetic host at 60, 118 and 144 fps. Never loaded on
-  Windows; the Windows build in CI has never run (no remote).
+- **0.1.1 has been in Arena 7.29.0 on this Mac once (2026-12-12)**, after 0.1.0's run
+  there found the two bugs above: one 257 MB ring at ~120 fps with no reallocation,
+  Freeze bit-static on four maps, the delay at 1.503 s a frame height against Depth
+  1.50, every control live (README, Status). Not tried: a live camera, Avenue, other
+  GPUs, Windows (the Windows build in CI has never run).
 - Not in 0.1.0: the second-input delay map (mixer), audio-driven delay, OpenFX, the
   browser demo, the user guide.
 - Not built: a ring that keeps its contents across a History change (it reprimes);
