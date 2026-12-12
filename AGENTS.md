@@ -127,8 +127,9 @@ The fix, as decided:
   it was written (`layerTime`, double). Each frame the CPU turns those into ages,
   newest first, and uploads them as an R32F texture, Layers × 1 (a 2D texture, not 1D:
   WebGL2 has no 1D textures, and the browser demo will want the same shader). The
-  shader binary-searches it (Layers ≤ 2048, so at most 11 steps a pixel; the cost did
-  not show in `--bench`). Blend interpolates between the bracketing layers by time;
+  shader binary-searches it (Layers ≤ 2048, so at most 11 steps a pixel; `--bench` puts
+  the cost at about 0.3 ms a frame at 4K Half and Quarter, 0.93 → 1.25 ms, and inside
+  the noise below that). Blend interpolates between the bracketing layers by time;
   Blend off takes the nearer. Frozen, nothing is written, so the ages are fixed and the
   output cannot move. The frame-rate estimate now matters for the plan alone. The
   ages are an exact restatement, not a lookup table sampled from 0 to Depth: a table

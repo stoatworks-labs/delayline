@@ -171,15 +171,18 @@ with other work, so the small numbers wobble from run to run:
 
 | | Full | Half | Quarter |
 | --- | --- | --- | --- |
-| 720p | 0.18 ms | 0.23 ms | 0.21 ms |
-| 1080p | 0.28 ms | 0.22 ms | 0.22 ms |
-| 4K | 1.05 ms | 0.93 ms | 0.96 ms |
+| 720p | 0.23 ms | 0.23 ms | 0.23 ms |
+| 1080p | 0.25 ms | 0.26 ms | 0.26 ms |
+| 4K | 0.91 ms | 1.24 ms | 1.27 ms |
 
-Luma with Map Smooth at 0.5 adds the blur (0.41 ms at 1080p Half). Allocating and
-priming a ring is a one-off hitch, and the slowest number here: about 20 ms at 720p,
-20–45 ms at 1080p Quarter and Half, 50–130 ms at 1080p Full, 60–105 ms at 4K (two
-runs; it varies with what else the GPU is doing). It happens on load, on a resize, and
-when History or History Res changes, so History is a set-and-leave control. macOS figures only.
+0.1.1, from the verify run of 2026-12-12. The time lookup (a binary search of up to 8
+steps a pixel for a 130-layer ring) shows at 4K Half and Quarter, 0.93–0.96 ms in 0.1.0
+and 1.24–1.27 ms now; elsewhere it is inside the run-to-run wobble. Luma with Map Smooth
+at 0.5 adds the blur (0.49 ms at 1080p Half). Allocating and priming a ring is a one-off
+hitch, and the slowest number here: about 15–20 ms at 720p, 16–31 ms at 1080p Quarter
+and Half, 40 ms at 1080p Full, 43–74 ms at 4K (it varies with what else the GPU is
+doing). It happens on load, on a resize, and when History or History Res changes, so
+History is a set-and-leave control. macOS figures only.
 
 ### Not established
 
