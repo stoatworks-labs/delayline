@@ -40,7 +40,7 @@ MUTANTS=(
 	"source/Shaders.cpp|vec3( 0.2126, 0.7152, 0.0722 )|vec3( 0.2126, 0.7252, 0.0722 )|--map|GLSL: Rec. 709 green a hundredth heavy, 1 -> 2"
 	"source/Shaders.cpp|vec4 shown = MixAmount <= 0.0 ? now|vec4 shown = MixAmount <= 1.0 ? now|--map|GLSL: Mix 1 showing the clip, 0 -> 1"
 	"source/Timing.cpp|std::ceil( historySeconds * fps - 1e-6 ) ) + 1;|std::ceil( historySeconds * fps - 1e-6 ) ) + 2;|--plan|C++: a ring a frame longer than History, 1 -> 2"
-	"source/Timing.cpp|std::clamp( 1.0 / median, kLowestFps, kHighestFps );|std::clamp( 2.0 / median, kLowestFps, kHighestFps );|--plan|C++: the frame rate twice the median's, 1 -> 2"
+	"source/Timing.cpp|std::clamp( 1.0 / interval, kLowestFps, kHighestFps );|std::clamp( 2.0 / interval, kLowestFps, kHighestFps );|--plan|C++: the frame rate twice the median's, 1 -> 2"
 	"source/Timing.h|band = reduce( band + rate * dt, 1.0 );|band = reduce( band - rate * dt, 1.0 );|--map|C++: Bands' phase running backwards, + -> -"
 	"source/Timing.cpp|int allocate  = plan.wanted + plan.wanted / 16 + 2;|int allocate  = plan.wanted - plan.wanted / 16 + 2;|--ring|C++: the ring's headroom gone, so a wobbling frame rate reallocates it, + -> -"
 	"source/Timing.cpp|sorted[ i ] <= 1.5 * median|sorted[ i ] <= 1.0 * median|--ring|C++: the frame rate from the intervals below the median only, 5 -> 0"
