@@ -1,8 +1,8 @@
 name: release
 
-# Build the Slitscan FFGL effect for the two platforms Resolume runs on:
-#   - macOS   -> universal (arm64 + x86_64) Slitscan.bundle
-#   - Windows -> x64 Slitscan.dll (GLEW static-linked via vcpkg)
+# Build the Delayline FFGL effect for the two platforms Resolume runs on:
+#   - macOS   -> universal (arm64 + x86_64) Delayline.bundle
+#   - Windows -> x64 Delayline.dll (GLEW static-linked via vcpkg)
 # Each ships as a zip, with a .dmg for macOS and an installer for Windows.
 # Trigger manually (Actions > release > Run workflow) or by pushing a v* tag.
 #
@@ -37,12 +37,12 @@ jobs:
         with:
           submodules: recursive
 
-      # Tools off: sxtest links against zlib and CGL and is a developer
+      # Tools off: dytest links against zlib and CGL and is a developer
       # harness, not something that ships. Its checks run locally via
       # tools/verify.sh, and the GL-free ones in ci.yml.
       - name: Configure (macOS)
         if: runner.os == 'macOS'
-        run: cmake -B build -DCMAKE_BUILD_TYPE=Release -DSLITSCAN_BUILD_TOOLS=OFF
+        run: cmake -B build -DCMAKE_BUILD_TYPE=Release -DDELAYLINE_BUILD_TOOLS=OFF
 
       # GLEW comes from vcpkg, static-linked (static-md keeps the CRT dynamic
       # so the plugin matches the host) so the .dll has no external
@@ -56,7 +56,7 @@ jobs:
         run: >
           cmake -B build -A x64
           -DCMAKE_BUILD_TYPE=Release
-          -DSLITSCAN_BUILD_TOOLS=OFF
+          -DDELAYLINE_BUILD_TOOLS=OFF
           -DVCPKG_APPLOCAL_DEPS=OFF
           -DVCPKG_TARGET_TRIPLET=x64-windows-static-md
           -DCMAKE_TOOLCHAIN_FILE="$env:VCPKG_INSTALLATION_ROOT/scripts/buildsystems/vcpkg.cmake"
@@ -70,7 +70,7 @@ jobs:
       - name: Check the DLL (Windows)
         if: runner.os == 'Windows'
         run: |
-          ./tools/wincheck.ps1 -Dll "build/Release/Slitscan.dll" -Name "SW Slitscan" -Id SX01 -Kind effect -Params 30
+          ./tools/wincheck.ps1 -Dll "build/Release/Delayline.dll" -Name "SW Delayline" -Id DY01 -Kind effect -Params 20
           if( $LASTEXITCODE ) { exit $LASTEXITCODE }
 
       - name: Derive version
@@ -88,7 +88,7 @@ jobs:
         run: |
           mkdir -p out
           if [ "${{ runner.os }}" = "macOS" ]; then
-            cp -R "build/Slitscan.bundle" "out/Slitscan.bundle"
+            cp -R "build/Delayline.bundle" "out/Delayline.bundle"
             # Sanity-check the bundle really is universal and exports plugMain.
             # An arm64-only build logs as a success, and a bundle that exports
             # nothing loads cleanly and reports that it contains no plugins --
@@ -98,7 +98,7 @@ jobs:
             # FAILS when grep FINDS its match: grep exits at once, the writer takes
             # SIGPIPE, and pipefail reports the pipeline as failed. Captured and
             # matched with `case` instead.
-            bin="out/Slitscan.bundle/Contents/MacOS/Slitscan"
+            bin="out/Delayline.bundle/Contents/MacOS/Delayline"
             __archs=$( lipo -archs "$bin" )
             echo "architectures: $__archs"
             case "$__archs" in
@@ -111,7 +111,7 @@ jobs:
               *) echo "expected _plugMain"; exit 1 ;;
             esac
           else
-            cp "build/Release/Slitscan.dll" "out/Slitscan.dll"
+            cp "build/Release/Delayline.dll" "out/Delayline.dll"
           fi
           # GLEW and the FFGL SDK are BSD-licensed and built into the binary,
           # so their notices travel with it.
@@ -123,9 +123,9 @@ jobs:
         run: |
           cd out
           if command -v 7z >/dev/null 2>&1; then
-            7z a "../slitscan-${{ matrix.name }}.zip" ./*
+            7z a "../delayline-${{ matrix.name }}.zip" ./*
           else
-            zip -r "../slitscan-${{ matrix.name }}.zip" ./*
+            zip -r "../delayline-${{ matrix.name }}.zip" ./*
           fi
 
       - name: Disk image (macOS)
@@ -138,16 +138,16 @@ jobs:
         # half of users.
         run: |
           source scripts/release-lib.sh
-          rl_init "Slitscan" slitscan "${{ steps.ver.outputs.version }}" \
-            com.stoatworks.slitscan "$GITHUB_WORKSPACE"
+          rl_init "Delayline" delayline "${{ steps.ver.outputs.version }}" \
+            com.stoatworks.delayline "$GITHUB_WORKSPACE"
           cp README.md out/ 2>/dev/null || true
-          rl_adhoc_sign "out/Slitscan.bundle"
+          rl_adhoc_sign "out/Delayline.bundle"
           rl_dmg "${{ matrix.name }}" out
 
       - name: Upload artifacts
         uses: actions/upload-artifact@v7
         with:
-          name: slitscan-${{ matrix.name }}
+          name: delayline-${{ matrix.name }}
           path: |
             *.zip
             *.dmg
@@ -178,8 +178,8 @@ jobs:
           source scripts/release-lib.sh
           version="${GITHUB_REF_NAME#v}"
           case "$version" in [0-9]*) ;; *) version="0.0.0" ;; esac
-          rl_init "Slitscan" slitscan "$version" com.stoatworks.slitscan "$PWD/installers"
-          zip="$(find artifacts -name "slitscan-windows-x86_64.zip" | head -1)"
+          rl_init "Delayline" delayline "$version" com.stoatworks.delayline "$PWD/installers"
+          zip="$(find artifacts -name "delayline-windows-x86_64.zip" | head -1)"
           if [ -z "$zip" ]; then echo "no Windows artefact, nothing to do"; exit 0; fi
           stage="$RUNNER_TEMP/stage-win"
           rm -rf "$stage"; mkdir -p "$stage"
@@ -192,7 +192,7 @@ jobs:
 
       - uses: actions/upload-artifact@v7
         with:
-          name: slitscan-windows-installer
+          name: delayline-windows-installer
           path: installers/*
           if-no-files-found: warn
 

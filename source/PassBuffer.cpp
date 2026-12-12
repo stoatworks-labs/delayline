@@ -39,7 +39,6 @@ bool PassBuffer::Ensure( GLsizei requestedWidth, GLsizei requestedHeight, GLint 
 
 		//Clamp to edge unless asked. The default is GL_REPEAT, and a tap that
 		//wraps puts the right-hand edge of a picture into the left-hand one.
-		//The artwork asks: it really does carry on past its edge.
 		const GLint mode = wrap == Wrap::Repeat ? GL_REPEAT : wrap == Wrap::Mirror ? GL_MIRRORED_REPEAT : GL_CLAMP_TO_EDGE;
 		glTexParameteri( GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, mode );
 		glTexParameteri( GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, mode );

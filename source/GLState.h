@@ -154,18 +154,4 @@ inline void bindUnit( int unit, GLuint texture )
 	glBindTexture( GL_TEXTURE_2D, texture );
 }
 
-/// Additive. The sheet's segments are splatted with this: emission adds.
-inline void setAdditiveBlend()
-{
-	glEnable( GL_BLEND );
-	glBlendFunc( GL_ONE, GL_ONE );
-}
-
-/// Premultiplied "over", for putting a finished image onto the output.
-inline void setOverBlend()
-{
-	glEnable( GL_BLEND );
-	glBlendFunc( GL_ONE, GL_ONE_MINUS_SRC_ALPHA );
-}
-
 } // namespace delayline

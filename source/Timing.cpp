@@ -13,6 +13,7 @@ constexpr double kLowestFps     = 10.0;
 constexpr double kHighestFps    = 240.0;
 constexpr double kFpsSnap       = 1024.0;
 constexpr double kAssumedFps    = 60.0;
+constexpr int kSettle           = 8;
 } // namespace
 
 void FrameRate::Add( double dt )
@@ -28,13 +29,26 @@ double FrameRate::Fps() const
 {
 	if( forced > 0.0 )
 		return forced;
-	if( count == 0 )
+	//A handful of intervals is not an estimate: one jittered pair can read
+	//70 fps, and outgrow the ring for nothing.
+	if( count < kSettle )
 		return kAssumedFps;
 	double sorted[ kWindow ];
 	std::copy( window, window + count, sorted );
 	std::sort( sorted, sorted + count );
 	const double median = count % 2 == 1 ? sorted[ count / 2 ] : 0.5 * ( sorted[ count / 2 - 1 ] + sorted[ count / 2 ] );
-	const double fps    = std::clamp( 1.0 / median, kLowestFps, kHighestFps );
+	//The mean of the intervals near the median: the median's robustness, the
+	//mean's averaging of timestamp jitter.
+	double sum = medianOnly ? median : 0.0;
+	int used   = medianOnly ? 1 : 0;
+	for( int i = 0; i < count && !medianOnly; ++i )
+		if( sorted[ i ] >= 0.5 * median && sorted[ i ] <= 1.5 * median )
+		{
+			sum += sorted[ i ];
+			++used;
+		}
+	const double interval = sum / used;
+	const double fps      = std::clamp( 1.0 / interval, kLowestFps, kHighestFps );
 	return std::round( fps * kFpsSnap ) / kFpsSnap;
 }
 
@@ -68,8 +82,13 @@ RingPlan PlanRing( int clipWidth, int clipHeight, HistoryRes res, double history
 		plan.driverBound = true;
 		plan.budgetBound = false;
 	}
-	plan.layers = std::max( plan.layers, 2 );
-	plan.bytes  = plan.frameBytes * plan.layers;
+	plan.layers   = std::max( plan.layers, 2 );
+	int allocate  = plan.wanted + plan.wanted / 16 + 2;
+	allocate      = std::min( allocate, byBudget );
+	if( maxLayers > 0 )
+		allocate = std::min( allocate, maxLayers );
+	plan.allocate = std::max( allocate, plan.layers );
+	plan.bytes    = plan.frameBytes * plan.allocate;
 	return plan;
 }
 

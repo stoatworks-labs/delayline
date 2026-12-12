@@ -17,14 +17,12 @@ namespace delayline
     `depthBufferID` a second time where it plainly meant `colorTextureID` --
     so the colour texture is leaked on every release (SDK b1afaf9,
     `FFGLFBO.cpp`). `Destroy()` deletes it first. It matters here: the
-    film reallocates whenever the raster changes.
+    luma maps reallocate whenever the ring does.
 
-    **It owns its filtering and its wrap.** The film is read texel for texel,
-    so it asks for Nearest and Clamp. The artwork is a picture sampled
-    everywhere from full size to a dot at the vanishing point, so it is
-    Mipmapped, and its wrap is the Wrap control's: past the clip's edge the
-    artwork carries on, mirrored or repeated, and the sampler does it so the
-    mip chain does it too.
+    **It owns its filtering and its wrap.** The luma maps are read between
+    texels (below Full the map is the ring's size, not the clip's), so they
+    ask for Linear and Clamp. Repeat, Mirror and Mipmapped are the fleet
+    class's, unused here.
 
     **It has no depth buffer.** `FFGLFBO::Initialise()` always attaches a
     24-bit depth renderbuffer the size of the picture, and nothing here draws
@@ -54,8 +52,7 @@ public:
 	/// Allocate at this size and format, reusing the existing buffer if it
 	/// already matches. Newly allocated buffers are cleared: a buffer whose
 	/// contents are undefined is not "a bit of noise on the first frame", it is
-	/// whatever texture memory the driver handed back -- and for the film,
-	/// which feeds back into itself, it is noise that never washes out.
+	/// whatever texture memory the driver handed back.
 	bool Ensure( GLsizei requestedWidth, GLsizei requestedHeight, GLint format, Sampling sampling,
 	             Wrap wrap = Wrap::Clamp );
 
@@ -68,7 +65,7 @@ public:
 	/// is GLSL 4.30 and these shaders are 4.10.
 	float MaxMipLevel() const;
 
-	/// Clear to transparent black: unexposed film.
+	/// Clear to transparent black.
 	void Clear();
 
 	/// The colour texture, for binding as an input to a later pass.

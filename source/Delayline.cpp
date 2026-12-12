@@ -223,16 +223,17 @@ bool DelaylinePlugin::ensureRing( const RingPlan& plan, GLsizei clipWidth, GLsiz
 	bool wanted       = raster;
 	//Frozen, the ring is the clip being scrubbed: only a new raster (which
 	//cannot be drawn from the old one) replaces it. Otherwise a new size or
-	//scale, a ring too short for History, or one more than a third too long
-	//(a hysteresis, so a frame rate that wobbles round a boundary does not
-	//reallocate, and reprime, every few frames).
+	//scale, a ring too short for History, or one more than a third longer
+	//than it would now allocate (with the headroom PlanRing adds, a
+	//hysteresis both ways: a frame rate that wobbles does not reallocate,
+	//and reprime, every few frames).
 	if( !wanted && !frozen )
 		wanted = plan.width != ring.Width() || plan.height != ring.Height() || plan.layers > ring.Layers()
-		         || plan.layers * 4 < ring.Layers() * 3;
+		         || plan.allocate * 4 < ring.Layers() * 3;
 	if( !wanted )
 		return true;
 
-	GLsizei layers = plan.layers;
+	GLsizei layers = plan.allocate;
 	while( !ring.Allocate( plan.width, plan.height, layers ) )
 	{
 		diag::error( "the driver refused a ring of " + std::to_string( layers ) + " frames at " + std::to_string( plan.width ) + "x"

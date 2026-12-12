@@ -713,6 +713,7 @@ struct Perturb
 	bool skipPrime      = false;
 	bool ignoreRes      = false;
 	double forcedFps    = 0.0;
+	bool medianFps      = false;
 	bool clockAsSeconds = false;
 };
 using CheckFn = int ( * )( const Perturb& );
@@ -724,6 +725,7 @@ void applyPerturb( Rig& rig, const Perturb& perturb )
 	rig.plugin.SetIgnoreResForTest( perturb.ignoreRes );
 	if( perturb.forcedFps > 0.0 )
 		rig.plugin.SetForcedFpsForTest( perturb.forcedFps );
+	rig.plugin.SetMedianFpsForTest( perturb.medianFps );
 }
 
 struct Raster
@@ -762,7 +764,38 @@ struct MapSetup
 	double cx = 0.5, cy = 0.5;
 	double repeats = 4.0;
 	double bandPhase = 0.0;
+	float cellsPerPixel = 0.0f;///< Noise: as the plugin hands it to the GPU
 };
+
+/// PCG's output mix (O'Neill), on 32-bit words: what the shader's must equal.
+uint32_t pcgHash( uint32_t v )
+{
+	const uint32_t state = v * 747796405u + 2891336453u;
+	const uint32_t word  = ( ( state >> ( ( state >> 28u ) + 4u ) ) ^ state ) * 277803737u;
+	return ( word >> 22u ) ^ word;
+}
+
+/// Value noise from the spec, in double: the lattice is 256 cells square, a
+/// cell's value is the top 24 bits of PCG of x | y << 8 over 2^24 - 1, and the
+/// four round a point are blended by the quintic fade 6t^5 - 15t^4 + 10t^3.
+/// The point is formed in float, as the shader forms it (q + 512).
+double referenceNoise( double px, double py, float cellsPerPixel )
+{
+	const float qx = static_cast< float >( px ) * cellsPerPixel + 512.0f;
+	const float qy = static_cast< float >( py ) * cellsPerPixel + 512.0f;
+	const double bx = std::floor( qx ), by = std::floor( qy );
+	const double tx = qx - bx, ty = qy - by;
+	auto fade = []( double t ) { return t * t * t * ( t * ( t * 6.0 - 15.0 ) + 10.0 ); };
+	auto cell = []( int x, int y ) {
+		const uint32_t cx = static_cast< uint32_t >( x % 256 ), cy = static_cast< uint32_t >( y % 256 );
+		return static_cast< double >( pcgHash( cx | ( cy << 8u ) ) >> 8u ) / 16777215.0;
+	};
+	const int ix = static_cast< int >( bx ), iy = static_cast< int >( by );
+	const double a = cell( ix, iy ), b = cell( ix + 1, iy ), c = cell( ix, iy + 1 ), d = cell( ix + 1, iy + 1 );
+	const double fx = fade( tx ), fy = fade( ty );
+	const double bottom = a + ( b - a ) * fx, top = c + ( d - c ) * fx;
+	return bottom + ( top - bottom ) * fy;
+}
 
 bool referenceMap( MapKind map, const MapSetup& m, int w, int h, int x, int y, double& d )
 {
@@ -802,6 +835,11 @@ bool referenceMap( MapKind map, const MapSetup& m, int w, int h, int x, int y, d
 		d = a / ( 2.0 * kPi );
 		return true;
 	}
+	case MapKind::Noise:
+		if( m.cellsPerPixel <= 0.0f )
+			return false;
+		d = referenceNoise( px, py, m.cellsPerPixel );
+		return true;
 	case MapKind::Bands:
 	{
 		const double s = m.repeats * along() - m.bandPhase;
@@ -819,6 +857,11 @@ bool referenceMap( MapKind map, const MapSetup& m, int w, int h, int x, int y, d
 double mapBound( MapKind map, int w, int h, double repeats )
 {
 	const double base = 16.0 * std::ldexp( 1.0, -24 ) * ( w + h ) / std::min( w, h ) + std::ldexp( 1.0, -23 );
+	//Noise: the point is formed in float near 512, where an ulp is 2^-14 and
+	//a contracted multiply-add can land one away; the fade's slope is at most
+	//15/8 a cell; the blend itself is a few ulps of 1.
+	if( map == MapKind::Noise )
+		return 1.875 * std::ldexp( 1.0, -14 ) + std::ldexp( 1.0, -20 );
 	return map == MapKind::Bands ? base * repeats + 256.0 * std::ldexp( 1.0, -24 ) : base;
 }
 
@@ -1084,7 +1127,9 @@ int runMap( const Perturb& perturb )
 			const Floats out = rigs.seen.Output(), map = rigs.mapped.Output();
 			const int now    = rigs.seen.Last();
 
-			//The map: in [0, 1] by construction, and its closed form where it has one.
+			//The map: in [0, 1] by construction, and its closed form.
+			MapSetup setup      = c.setup;
+			setup.cellsPerPixel = static_cast< float >( MapScaleFromParam( ParamFromMapScale( c.setup.repeats ) ) / h );
 			double lowest = 1e9, highest = -1e9, worst = 0.0;
 			long seams    = 0;
 			const double bound = mapBound( c.map, w, h, c.setup.repeats );
@@ -1095,7 +1140,7 @@ int runMap( const Perturb& perturb )
 					lowest         = std::min( lowest, d );
 					highest        = std::max( highest, d );
 					double ref     = 0.0;
-					if( referenceMap( c.map, c.setup, w, h, x, y, ref ) )
+					if( referenceMap( c.map, setup, w, h, x, y, ref ) )
 					{
 						if( nearSeam( c.map, ref, bound ) )
 						{
@@ -1106,8 +1151,7 @@ int runMap( const Perturb& perturb )
 					}
 				}
 			const double slack = std::ldexp( 1.0, -22 );
-			const bool hasForm = c.map != MapKind::Noise;
-			const bool mapOk   = lowest >= -slack && highest <= 1.0 + slack && ( !hasForm || worst <= 1.0 );
+			const bool mapOk   = lowest >= -slack && highest <= 1.0 + slack && worst <= 1.0;
 			const DelayScore s = scoreDelay( out, map, w, h, now, frames, rigs.seen.plugin.RingForTest().Layers(), c,
 			                                 []( int f, int, int, double* v ) {
 				                                 const Code code = frameCode( f );
@@ -1116,7 +1160,7 @@ int runMap( const Perturb& perturb )
 			                                 },
 			                                 4 );
 			const bool framesOk = std::fabs( rigs.seen.plugin.LastDelayFrames() - frames ) < 1e-9;
-			std::string mapText = hasForm ? fmt( ", worst %.2f of its bound", worst ) : ", value noise: range only";
+			std::string mapText = fmt( ", worst %.2f of its bound", worst );
 			if( seams )
 				mapText += fmt( " (%ld on the wrap)", seams );
 			std::string delayText = c.blend ? fmt( "blend worst %.2f of its bound", s.worstBlend ) : "exact";
@@ -1548,31 +1592,62 @@ int runRingOffline( const Perturb& perturb )
 {
 	std::printf( "\n=== ring (no GL): the frame-rate estimate, the ring's plan at every History Res, the memory budget, Depth's clamp, the "
 	             "drift's reduction\n" );
-	//The frame rate.
+	//The frame rate: the mean of the last 30 intervals within half and one
+	//and a half times their median, recomputed here from the intervals.
+	auto estimate = []( const std::vector< double >& all ) {
+		std::vector< double > window;
+		for( double dt : all )
+			if( dt >= 0.001 && dt <= 0.25 )
+				window.push_back( dt );
+		if( window.size() > 30 )
+			window.erase( window.begin(), window.end() - 30 );
+		std::vector< double > sorted = window;
+		std::sort( sorted.begin(), sorted.end() );
+		const size_t n      = sorted.size();
+		const double median = n % 2 ? sorted[ n / 2 ] : 0.5 * ( sorted[ n / 2 - 1 ] + sorted[ n / 2 ] );
+		double sum = 0.0;
+		int used   = 0;
+		for( double dt : window )
+			if( dt >= 0.5 * median && dt <= 1.5 * median )
+			{
+				sum += dt;
+				++used;
+			}
+		return std::round( std::clamp( used / sum, 10.0, 240.0 ) * 1024.0 ) / 1024.0;
+	};
 	{
 		FrameRate rate;
 		if( perturb.forcedFps > 0.0 )
 			rate.SetForcedForTest( perturb.forcedFps );
+		rate.SetMedianOnlyForTest( perturb.medianFps );
+		std::vector< double > fed;
+		auto add = [ & ]( double dt ) {
+			rate.Add( dt );
+			fed.push_back( dt );
+		};
+		for( int i = 0; i < 7; ++i )
+			add( 0.04 );
 		const double before = rate.Fps();
 		for( int i = 0; i < 40; ++i )
-			rate.Add( 0.02 + ( i % 3 == 0 ? 0.0005 : -0.0003 ) );
-		const double jittered = rate.Fps();
-		rate.Add( 0.2 );
-		rate.Add( 0.0001 );
-		rate.Add( 2.0 );
-		const double stalled = rate.Fps();
+			add( 0.02 + ( i % 3 == 0 ? 0.0005 : -0.0003 ) );
+		const double jittered = rate.Fps(), jitteredRef = estimate( fed );
+		add( 0.2 );
+		add( 0.0001 );
+		add( 2.0 );
+		add( 0.045 );
+		const double stalled = rate.Fps(), stalledRef = estimate( fed );
 		FrameRate sixty, late;
-		for( int i = 1; i <= 30; ++i )
+		for( int i = 1; i <= 40; ++i )
 		{
 			sixty.Add( i / 60.0 - ( i - 1 ) / 60.0 );
 			const double origin = 499217.238;
 			late.Add( ( origin + i / 60.0 ) - ( origin + ( i - 1 ) / 60.0 ) );
 		}
-		Check( before == 60.0 && std::fabs( jittered - 1.0 / 0.0197 ) < 1.0 / 1024.0 && stalled == jittered && sixty.Fps() == 60.0
-		           && late.Fps() == 60.0,
-		       fmt( "frame rate: %.4f before any interval; 20 ms +/- jitter reads %.4f (the median, 1/0.0197 = %.4f); a stall, a duplicate "
-		            "and a 2 s gap move it to %.4f; 1/60 s steps from 0 and from 499 217 s both read exactly %.6f and %.6f",
-		            before, jittered, 1.0 / 0.0197, stalled, sixty.Fps(), late.Fps() ) );
+		Check( before == 60.0 && jittered == jitteredRef && stalled == stalledRef && std::fabs( stalled - jittered ) < 0.05
+		           && sixty.Fps() == 60.0 && late.Fps() == 60.0,
+		       fmt( "frame rate: %.4f after 7 intervals of 40 ms (60 until 8); 20 ms +0.5/-0.3 jitter reads %.4f (%.4f); a 0.2 s stall, a duplicate, a 2 s gap and "
+		            "a 45 ms hitch read %.4f (%.4f), within 0.05 of it; 1/60 s steps from 0 and from 499 217 s both read exactly %.6f and %.6f",
+		            before, jittered, jitteredRef, stalled, stalledRef, sixty.Fps(), late.Fps() ) );
 	}
 	//The plan at 2 s and 60 fps, the default History.
 	struct Size
@@ -1593,19 +1668,23 @@ int runRingOffline( const Perturb& perturb )
 			const int rw = ( size.w + s - 1 ) / s, rh = ( size.h + s - 1 ) / s;
 			const double frameBytes = 4.0 * rw * rh;
 			const int budgetLayers  = static_cast< int >( std::floor( 1073741824.0 / frameBytes ) );
-			const int layers        = std::max( 2, std::min( 121, budgetLayers ) );
-			const bool ok = plan.width == rw && plan.height == rh && plan.layers == layers && plan.bytes == frameBytes * layers
-			                && plan.bytes <= 1073741824.0 && plan.budgetBound == ( budgetLayers < 121 );
+			//2 s at 60 fps is 120 frames back and the one being written: 121. The
+			//allocation adds 121 / 16 + 2 = 9 of headroom.
+			const int layers   = std::max( 2, std::min( 121, budgetLayers ) );
+			const int allocate = std::max( layers, std::min( 130, budgetLayers ) );
+			const bool ok = plan.width == rw && plan.height == rh && plan.layers == layers && plan.allocate == allocate
+			                && plan.bytes == frameBytes * allocate && plan.bytes <= 1073741824.0 && plan.budgetBound == ( budgetLayers < 121 );
 			planOk = planOk && ok;
-			line += fmt( "%s%s %dx%d x %d = %.0f MB%s%s", res == HistoryRes::Full ? "" : "; ", kResNames[ static_cast< int >( res ) ], plan.width,
-			             plan.height, plan.layers, plan.bytes / 1048576.0, plan.budgetBound ? " (budget)" : "", ok ? "" : " WRONG" );
+			line += fmt( "%s%s %dx%d x %d (%d needed) = %.0f MB%s%s", res == HistoryRes::Full ? "" : "; ", kResNames[ static_cast< int >( res ) ],
+			             plan.width, plan.height, plan.allocate, plan.layers, plan.bytes / 1048576.0, plan.budgetBound ? " (budget)" : "",
+			             ok ? "" : " WRONG" );
 		}
 		std::printf( "    %-5s History 2 s at 60 fps: %s\n", size.name, line.c_str() );
 	}
 	const RingPlan def = PlanRing( 1920, 1080, perturb.ignoreRes ? HistoryRes::Full : HistoryRes::Half, 2.0, 60.0, 2048 );
 	Check( planOk && def.bytes < 512.0 * 1048576.0,
-	       fmt( "the plan: History x fps + 1 frames at the clip's size over 1, 2 or 4 (rounded up), held to 1 GiB; the default (1080p, "
-	            "Half, 2 s) is %.0f MB, under 512",
+	       fmt( "the plan: History x fps + 1 frames (and a sixteenth and 2 of headroom) at the clip's size over 1, 2 or 4 (rounded up), "
+	            "held to 1 GiB; the default (1080p, Half, 2 s) is %.0f MB, under 512",
 	            def.bytes / 1048576.0 ) );
 	const RingPlan driver = PlanRing( 320, 180, HistoryRes::Quarter, 20.0, 240.0, 2048 );
 	const RingPlan tiny   = PlanRing( 7680, 4320, HistoryRes::Full, 0.25, 60.0, 2048, 1e6 );
@@ -1648,9 +1727,9 @@ int runRingOffline( const Perturb& perturb )
 
 int runRing( const Perturb& perturb )
 {
-	if( runRingOffline( perturb ) != 0 )
-		return 1;
-	std::printf( "\n=== ring (GL): the ring the plugin allocates is the plan; Depth past History or past the ring shows the oldest frame held\n" );
+	runRingOffline( perturb );
+	std::printf( "\n=== ring (GL): the ring the plugin allocates is the plan; Depth past History shows History's frame; a host's frame rate is "
+	             "followed, and its jitter is not\n" );
 	const Raster small = kRasters.back();
 	const int w = small.w, h = small.h;
 	for( HistoryRes res : { HistoryRes::Full, HistoryRes::Half, HistoryRes::Quarter } )
@@ -1673,7 +1752,8 @@ int runRing( const Perturb& perturb )
 		const Ring& ring = rig.plugin.RingForTest();
 		const int s      = res == HistoryRes::Full ? 1 : res == HistoryRes::Half ? 2 : 4;
 		const int rw = ( w + s - 1 ) / s, rh = ( h + s - 1 ) / s;
-		const bool sized = ring.Width() == rw && ring.Height() == rh && ring.Layers() == 31;
+		//0.5 s at 60 fps: 31 frames, and 31 / 16 + 2 = 3 of headroom.
+		const bool sized = ring.Width() == rw && ring.Height() == rh && ring.Layers() == 34;
 		const Floats out = rig.Output();
 		//Depth 3 s in 0.5 s of History: the bottom row is 30 frames back.
 		const int now = rig.Last();
@@ -1684,8 +1764,8 @@ int runRing( const Perturb& perturb )
 			wrong += !holdsCode( pixelAt( out, w, x, h - 1 ), frameCode( now ) );
 		}
 		Check( sized && wrong == 0 && std::fabs( rig.plugin.LastDelayFrames() - 30.0 ) < 1e-4,
-		       fmt( "%dx%d %-7s History 0.5 s, Depth 3 s: the ring is %dx%d x %d (want %dx%d x 31, %.2f MB), the delay %.1f frames, the bottom "
-		            "row frame t - 30 and the top frame t: %ld pixels wrong",
+		       fmt( "%dx%d %-7s History 0.5 s, Depth 3 s: the ring is %dx%d x %d (want %dx%d x 34, %.2f MB), the delay %.1f frames (History "
+		            "clamps it), the bottom row frame t - 30 and the top frame t: %ld pixels wrong",
 		            w, h, kResNames[ static_cast< int >( res ) ], ring.Width(), ring.Height(), ring.Layers(), rw, rh,
 		            4.0 * ring.Width() * ring.Height() * ring.Layers() / 1048576.0, rig.plugin.LastDelayFrames(), wrong ) );
 	}
@@ -1710,10 +1790,45 @@ int runRing( const Perturb& perturb )
 		const int at30      = slow.plugin.RingForTest().Layers();
 		const double second = expectedFrames( slow, 30.0, Sync::Free, 120.0, slow.plugin.GetFloatParameter( PT_DEPTH ),
 		                                      slow.plugin.GetFloatParameter( PT_HISTORY ) );
-		Check( at60 == 121 && at30 == 61 && std::fabs( slow.plugin.LastDelayFrames() - second ) < 1e-9,
-		       fmt( "History 2 s: %d frames at 60 fps, %d at 30 fps (the first frame assumes 60 and reallocates once the estimate settles), "
+		Check( at60 == 130 && at30 == 66 && std::fabs( slow.plugin.LastDelayFrames() - second ) < 1e-9,
+		       fmt( "History 2 s: %d frames at 60 fps, %d at 30 fps (121 and 61 needed; the first frame assumes 60 and reallocates once the "
+		            "estimate settles), "
 		            "and a second of Depth is %.6f frames there (%.6f)",
 		            at60, at30, slow.plugin.LastDelayFrames(), second ) );
+	}
+	//A host that does not keep perfect time: 59.94 fps, every timestamp up
+	//to 2 ms early or late (a fixed pseudo-random sequence). Depth's frames
+	//follow the estimate, so the estimate's wander is the delay's: it must
+	//stay within 1% -- the mean of 30 intervals is their span over 30, and a
+	//span is out by at most two timestamps' 2 ms, 4 ms in 500 (0.8%). And
+	//the ring is allocated once and kept.
+	{
+		Rig rig;
+		rig.fps = 59.94;
+		if( !rig.Init( w, h ) )
+			return 1;
+		applyPerturb( rig, perturb );
+		setTimes( rig, 1.0, 2.0 );
+		uint32_t seed = 12345u;
+		double lowest = 1e9, highest = 0.0;
+		rig.beforeFrame = [ & ]( int f ) {
+			seed             = seed * 1664525u + 1013904223u;
+			const double wob = ( static_cast< double >( seed >> 8 ) / 16777216.0 - 0.5 ) * 0.004;
+			rig.timeOrigin   = f > 0 ? wob : 0.0;
+			if( f > 40 )
+			{
+				lowest  = std::min( lowest, rig.plugin.Fps() );
+				highest = std::max( highest, rig.plugin.Fps() );
+			}
+		};
+		if( !rig.Render( 1200 ) )
+			return 1;
+		const double wander = std::max( highest - 59.94, 59.94 - lowest ) / 59.94;
+		Check( rig.plugin.Reallocations() == 1 && wander <= 0.01,
+		       fmt( "a 59.94 fps host with +/- 2 ms of jitter on every timestamp, 1200 frames: the estimate stays within %.3f to %.3f fps "
+		            "(%.2f%% at worst, bound 1%%), and the ring is allocated %d time%s (%d frames)",
+		            lowest, highest, 100.0 * wander, rig.plugin.Reallocations(), rig.plugin.Reallocations() == 1 ? "" : "s",
+		            rig.plugin.RingForTest().Layers() ) );
 	}
 	return Verdict();
 }
@@ -1974,7 +2089,8 @@ int runBench()
 	                  },
 	                   false } );
 	std::printf( "\n=== bench: GPU time per frame (GL_TIME_ELAPSED), after 120 frames of warm-up, median and worst of 120; the defaults are "
-	             "Vertical, Depth 1.5 s, History 2 s, Blend on\n" );
+	             "Vertical, Depth 1.5 s, History 2 s, Blend on. Wall time includes the harness uploading a float clip, which a host "
+	             "does not\n" );
 	GLuint query = 0;
 	glGenQueries( 1, &query );
 	for( const Size& size : sizes )
@@ -1993,7 +2109,15 @@ int runBench()
 				return 1;
 			c.set( rig );
 			rig.beforeFrame = [ & ]( int f ) { rig.Upload( clips[ static_cast< size_t >( f / 6 ) % clips.size() ] ); };
-			if( !rig.Render( 120 ) )
+			//The first frame allocates the ring and primes every layer: the hitch
+			//a host sees on load, on a resize and on a new History or History Res.
+			glBeginQuery( GL_TIME_ELAPSED, query );
+			if( !rig.Render( 1 ) )
+				return 1;
+			glEndQuery( GL_TIME_ELAPSED );
+			GLuint64 primeNs = 0;
+			glGetQueryObjectui64v( query, GL_QUERY_RESULT, &primeNs );
+			if( !rig.Render( 119 ) )
 				return 1;
 			constexpr int kTimed = 120;
 			std::vector< double > times, cpu;
@@ -2013,10 +2137,11 @@ int runBench()
 			std::sort( cpu.begin(), cpu.end() );
 			const Ring& ring = rig.plugin.RingForTest();
 			std::printf( "  %-30s %-6s GPU median %6.2f ms, worst %6.2f (%4.1f%% of a 60 fps frame); wall %5.2f ms; ring %4dx%-4d x %3d = %5.0f MB, "
-			             "Depth %.0f frames%s\n",
+			             "first frame (allocate + prime) %.1f ms, Depth %.0f frames%s\n",
 			             c.what.c_str(), size.name, times[ kTimed / 2 ], times.back(), 100.0 * times[ kTimed / 2 ] / ( 1000.0 / 60.0 ),
 			             cpu[ kTimed / 2 ], ring.Width(), ring.Height(), ring.Layers(),
-			             4.0 * ring.Width() * ring.Height() * ring.Layers() / 1048576.0, rig.plugin.LastDelayFrames(),
+			             4.0 * ring.Width() * ring.Height() * ring.Layers() / 1048576.0, static_cast< double >( primeNs ) * 1e-6,
+			             rig.plugin.LastDelayFrames(),
 			             rig.plugin.LastPlan().budgetBound ? " (held to the 1 GiB budget)" : "" );
 		}
 	}
@@ -2087,6 +2212,7 @@ int runNegative( bool offlineOnly = false )
 	add( "ring", runRing, "History Res ignored: the ring always Full", []( Perturb& p ) { p.ignoreRes = true; } );
 	add( "plan", runRingOffline, "History Res ignored: the ring always Full", []( Perturb& p ) { p.ignoreRes = true; } );
 	add( "plan", runRingOffline, "the frame rate taken as 50, not measured", []( Perturb& p ) { p.forcedFps = 50.0; } );
+	add( "ring", runRing, "the frame rate the median interval alone", []( Perturb& p ) { p.medianFps = true; } );
 	add( "clock", runClock, "a millisecond host taken for a seconds one", []( Perturb& p ) { p.clockAsSeconds = true; } );
 	add( "mix0", runMix0, "Mix leaves alpha alone: the delayed alpha always", []( Perturb& p ) { p.hooks = kHookAlphaRaw; } );
 

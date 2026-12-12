@@ -3,7 +3,7 @@
 # Every shader through glslc, the one shader check that needs no GL driver.
 # Called by tools/verify.sh AND by CI, so the two cannot drift: a runner with
 # no accelerated GL cannot compile a shader through a driver, and this is how
-# CI covers the shaders instead (sxtest --offline covers the CPU half).
+# CI covers the shaders instead (dytest --offline covers the CPU half).
 #
 #     tools/glslc.sh          exit 0 when every shader compiles, or glslc is absent
 #     GLSLC_REQUIRED=1 tools/glslc.sh   ...and a missing glslc is a failure (CI)
@@ -45,16 +45,15 @@ FILES = [
 	"source/Shaders.cpp",
 ]
 
-# Shaders the plugin assembles at run time: kVersion + kCommon (+ kScanCommon) + the pass, the
+# Shaders the plugin assembles at run time: kVersion + kCommon + the pass, the
 # order Shaders.cpp's Assemble() uses. Every pass is assembled, so every one is
 # listed; a name that has moved is a KeyError.
 ASSEMBLED = {
-	"quad": [ "kVersion", "kQuadVertex" ],
-	"art":  [ "kVersion", "kCommon", "kArtFragment" ],
-	"slit": [ "kVersion", "kCommon", "kSlitFragment" ],
-	"film": [ "kVersion", "kCommon", "kScanCommon", "kFilmFragment" ],
-	"scan": [ "kVersion", "kCommon", "kScanCommon", "kScanFragment" ],
-	"copy": [ "kVersion", "kCommon", "kCopyFragment" ],
+	"quad":  [ "kVersion", "kQuadVertex" ],
+	"write": [ "kVersion", "kCommon", "kWriteFragment" ],
+	"luma":  [ "kVersion", "kCommon", "kLumaFragment" ],
+	"blur":  [ "kVersion", "kCommon", "kBlurFragment" ],
+	"delay": [ "kVersion", "kCommon", "kDelayFragment" ],
 }
 
 named, unnamed = {}, []

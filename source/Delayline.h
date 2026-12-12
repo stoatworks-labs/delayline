@@ -91,6 +91,10 @@ public:
 	{
 		frameRate.SetForcedForTest( fps );
 	}
+	void SetMedianFpsForTest( bool on )
+	{
+		frameRate.SetMedianOnlyForTest( on );
+	}
 
 	/// Depth in frames, as the last frame's shader got it.
 	double LastDelayFrames() const

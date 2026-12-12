@@ -13,13 +13,18 @@
 
     **The frame rate.** The ring is indexed in frames and Depth is set in
     seconds, so the plugin has to know how many frames a second the host is
-    giving it. FFGL does not say. `FrameRate` is the median of the last 15
-    frame intervals (a median, so one stalled frame or one burst of two
-    frames in a millisecond moves nothing), inverted, clamped to 10..240 fps
-    and snapped to 1/1024 fps. The snap is what makes a host whose clock is
-    499 million ms in render the same ring as one that started at 0: their
-    intervals differ by double rounding, around 1e-9 of a frame, and both
-    snap to the same rate. Before the first interval it says 60.
+    giving it. FFGL does not say. `FrameRate` keeps the last 30 frame
+    intervals and takes the mean of those within half and one and a half
+    times their median: the median throws out a stalled frame or a burst of
+    two in a millisecond, and the mean of the rest is the span of those
+    frames over their count, so a host whose timestamps wobble by a
+    millisecond or two either way (each interval out by twice that) is read
+    to a fraction of a percent, where a median of intervals wanders by ten.
+    Inverted, clamped to 10..240 fps and snapped to 1/1024 fps. The snap is
+    what makes a host whose clock is 499 million ms in render the same ring
+    as one that started at 0: their intervals differ by double rounding,
+    around 1e-9 of a frame, and both snap to the same rate. Until it has
+    eight intervals it says 60.
 
     **The ring's plan.** How many frames the ring holds and at what size:
     History seconds of frames plus the one being written, at the clip's size
@@ -47,7 +52,7 @@ constexpr int kLatticePeriod = 256;
 class FrameRate
 {
 public:
-	static constexpr int kWindow = 15;
+	static constexpr int kWindow = 30;
 
 	/// One frame's interval, in seconds. Intervals outside 1/1000 .. 1/4 s
 	/// are not frame intervals (a stall, a duplicate) and are ignored.
@@ -60,12 +65,19 @@ public:
 	{
 		forced = fps;
 	}
+	/// For the --negative control: the median interval alone, the estimator
+	/// this one replaced, which a jittered host's timestamps throw about.
+	void SetMedianOnlyForTest( bool on )
+	{
+		medianOnly = on;
+	}
 
 private:
 	double window[ kWindow ] = {};
 	int count                = 0;
 	int next                 = 0;
 	double forced            = 0.0;
+	bool medianOnly          = false;
 };
 
 struct RingPlan
@@ -73,8 +85,9 @@ struct RingPlan
 	int width          = 0;  ///< ring texels across
 	int height         = 0;  ///< ring texels up
 	int scale          = 1;  ///< clip pixels per ring texel
-	int layers         = 0;  ///< frames held, the one being written included
-	int wanted         = 0;  ///< what History asked for
+	int layers         = 0;  ///< frames History needs, the one being written included
+	int wanted         = 0;  ///< what History asked for, before the budget and the driver
+	int allocate       = 0;  ///< what to allocate: layers and a sixteenth more, within both
 	double frameBytes  = 0.0;///< one layer, RGBA8
 	double bytes       = 0.0;///< the whole ring
 	bool budgetBound   = false;
@@ -83,7 +96,10 @@ struct RingPlan
 
 /// History seconds at `fps`, plus the frame being written, at the clip's
 /// size over `res`, within `budget` bytes and `maxLayers` layers, and never
-/// fewer than 2.
+/// fewer than 2. A new ring is allocated with headroom -- a sixteenth and two
+/// frames more, within the same limits -- so a host whose frame rate wobbles
+/// (59.9, 60.1, 61) does not outgrow it, and reallocate and reprime it, every
+/// time the estimate ticks up. `bytes` is what is allocated.
 RingPlan PlanRing( int clipWidth, int clipHeight, HistoryRes res, double historySeconds, double fps, int maxLayers,
                    double budget = kRingBudgetBytes );
 
