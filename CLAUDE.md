@@ -21,6 +21,8 @@ lookup, the detail key, the frame-rate estimate or the drift.
 - Press something later: `./build/dytest --at 100 "Freeze=1"`
 - Film of the test clip: `./build/dytest --film 600 --size 1280x720 | ffmpeg -f rawvideo -pix_fmt rgba -s 1280x720 -r 60 -i - out.mp4`
 - A clip through it: `ffmpeg -i in.mov -vf fps=60 -f rawvideo -pix_fmt rgba - | ./build/dytest --pipe --size WxH | ffmpeg …`
+- Cues for the video: `--script cues.txt` with `--pipe`/`--film`, lines `frame  Name  value` (ranged
+  controls ramp between cues, options and booleans step).
 
 ## Verify
 - Everything: `tools/verify.sh` (fresh universal build, every check at 1280x720 and

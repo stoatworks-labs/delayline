@@ -22,6 +22,9 @@
         dytest --list                     every parameter and its default
         dytest --pipe                     raw RGBA frames in on stdin, out on stdout
         dytest --film N                   N frames of the test clip, raw RGBA on stdout
+
+    `--script` is the fleet's cue format for --pipe/--film: `frame  Name  value`,
+    ramped between cues (options and booleans step).
         dytest --offline                  the checks that need no GL context (CI)
 
     DYTEST_RENDERER=software asks for Apple's software renderer by id, on a
@@ -46,9 +49,11 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <fstream>
 #include <functional>
 #include <map>
 #include <memory>
+#include <sstream>
 #include <string>
 #include <unistd.h>
 #include <vector>
@@ -651,10 +656,122 @@ bool applySetting( DelaylinePlugin& plugin, const std::string& assignment, std::
 }
 
 //===========================================================================
+// The cue sheet for --pipe/--film: `frame  Name  value`, one per line, `#`
+// starts a comment. The name is the longest run of words that is a
+// parameter, the rest its value -- a number, or an option's element by name.
+// Ranged controls ramp between cues; options, booleans and events step.
+//===========================================================================
+using Track = std::vector< std::pair< int, float > >;
+
+struct Cue
+{
+	Track track;
+	bool ramp = true;
+};
+
+bool stepsBetweenCues( unsigned int type )
+{
+	return type == FF_TYPE_OPTION || type == FF_TYPE_BOOLEAN || type == FF_TYPE_EVENT || type == FF_TYPE_INTEGER;
+}
+
+float valueAt( const Track& track, int frame, bool ramp )
+{
+	if( frame <= track.front().first )
+		return track.front().second;
+	if( frame >= track.back().first )
+		return track.back().second;
+	for( size_t i = 0; i + 1 < track.size(); ++i )
+	{
+		const auto& a = track[ i ];
+		const auto& b = track[ i + 1 ];
+		if( frame >= a.first && frame < b.first )
+		{
+			if( !ramp )
+				return a.second;
+			const float t = static_cast< float >( frame - a.first ) / static_cast< float >( b.first - a.first );
+			return a.second + ( b.second - a.second ) * t;
+		}
+	}
+	return track.back().second;
+}
+
+bool bindScript( DelaylinePlugin& plugin, std::istream& in, const std::string& path, std::map< unsigned int, Cue >& out, std::string& error )
+{
+	const std::vector< NamedParameter > known = listParameters( plugin );
+	std::string line;
+	int lineNumber = 0;
+	while( std::getline( in, line ) )
+	{
+		++lineNumber;
+		const size_t hash = line.find( '#' );
+		if( hash != std::string::npos )
+			line.erase( hash );
+		std::istringstream words( line );
+		int frame = 0;
+		if( !( words >> frame ) )
+			continue;
+		std::vector< std::string > parts;
+		std::string word;
+		while( words >> word )
+			parts.push_back( word );
+		const NamedParameter* found = nullptr;
+		size_t used                 = 0;
+		for( size_t n = parts.size() > 0 ? parts.size() - 1 : 0; n >= 1 && found == nullptr; --n )
+		{
+			std::string name = parts[ 0 ];
+			for( size_t i = 1; i < n; ++i )
+				name += " " + parts[ i ];
+			for( const NamedParameter& p : known )
+				if( p.name == name )
+				{
+					found = &p;
+					used  = n;
+				}
+		}
+		if( found == nullptr )
+		{
+			error = path + ":" + std::to_string( lineNumber ) + ": names no parameter (try --list)";
+			return false;
+		}
+		std::string value = parts[ used ];
+		for( size_t i = used + 1; i < parts.size(); ++i )
+			value += " " + parts[ i ];
+		float v      = 0.0f;
+		bool matched = false;
+		if( found->type == FF_TYPE_OPTION )
+			for( unsigned int e = 0; e < plugin.GetNumParamElements( found->index ); ++e )
+				if( value == plugin.GetParamElementName( found->index, e ) )
+				{
+					v       = static_cast< float >( e );
+					matched = true;
+				}
+		if( !matched )
+		{
+			char* end = nullptr;
+			v         = std::strtof( value.c_str(), &end );
+			if( value.empty() || end == value.c_str() || *end != '\0' )
+			{
+				error = path + ":" + std::to_string( lineNumber ) + ": '" + value + "' is not a number" +
+				        ( found->type == FF_TYPE_OPTION ? " or an option of " + found->name : "" );
+				return false;
+			}
+		}
+		Cue& cue = out[ found->index ];
+		cue.ramp = !stepsBetweenCues( found->type );
+		cue.track.emplace_back( frame, v );
+	}
+	for( auto& entry : out )
+		std::stable_sort( entry.second.track.begin(), entry.second.track.end(),
+		                  []( const std::pair< int, float >& a, const std::pair< int, float >& b ) { return a.first < b.first; } );
+	return true;
+}
+
+//===========================================================================
 // --pipe and --film. Raw RGBA, top row first, on the synthetic clock. --film
 // renders the moving test clip.
 //===========================================================================
-int runPipe( int width, int height, double fps, double bpm, int count, bool readStdin, const std::vector< std::string >& settings )
+int runPipe( int width, int height, double fps, double bpm, int count, bool readStdin, const std::vector< std::string >& settings,
+             const std::string& scriptPath )
 {
 	Rig rig;
 	rig.fps = fps;
@@ -667,6 +784,21 @@ int runPipe( int width, int height, double fps, double bpm, int count, bool read
 		if( !applySetting( rig.plugin, setting, error ) )
 		{
 			std::fprintf( stderr, "--set %s: %s\n", setting.c_str(), error.c_str() );
+			return 2;
+		}
+	}
+	std::map< unsigned int, Cue > automation;
+	if( !scriptPath.empty() )
+	{
+		std::ifstream file( scriptPath );
+		std::string error;
+		if( !file )
+			error = "cannot open " + scriptPath;
+		else
+			bindScript( rig.plugin, file, scriptPath, automation, error );
+		if( !error.empty() )
+		{
+			std::fprintf( stderr, "%s\n", error.c_str() );
 			return 2;
 		}
 	}
@@ -700,6 +832,11 @@ int runPipe( int width, int height, double fps, double bpm, int count, bool read
 		else
 			rig.Upload( buildClip( width, height, rig.Seconds( index ) ) );
 
+		//A track does nothing before its first key: a press cued at frame 30
+		//must not be held from frame 0.
+		for( const auto& cue : automation )
+			if( index >= cue.second.track.front().first || cue.second.ramp )
+				rig.plugin.SetFloatParameter( cue.first, valueAt( cue.second.track, index, cue.second.ramp ) );
 		if( !rig.Render( 1 ) )
 			return 1;
 
@@ -2653,7 +2790,7 @@ int main( int argc, char** argv )
 	std::vector< std::string > settings;
 	int width = 1280, height = 720, frames = 150;
 	double fps = 60.0, bpm = 120.0;
-	std::string mode;
+	std::string mode, scriptPath;
 	int filmFrames = -1;
 	bool sizeGiven = false, frozen = false;
 	std::map< int, std::vector< std::string > > later;//--at FRAME "Name=V"
@@ -2675,7 +2812,8 @@ int main( int argc, char** argv )
 			             "  --at N \"Name=V\"  (with --out) set it at frame N instead\n"
 			             "  --list            every parameter, its kind, default and what Arena shows for it\n"
 			             "  --pipe            raw RGBA frames in on stdin, out on stdout\n"
-			             "  --film N          N frames of the moving test clip, raw RGBA on stdout\n\n"
+			             "  --film N          N frames of the moving test clip, raw RGBA on stdout\n"
+			             "  --script PATH     cues for --pipe/--film: 'frame Name value', ramped (options step)\n\n"
 			             "  checks: --static --map --shear --prime --ring --clock --mix0 --state --plan --names\n"
 			             "  --negative        every check against a wrong model, each required to FAIL\n"
 			             "  --bench           GPU time and ring memory at 720p, 1080p and 4K\n"
@@ -2701,6 +2839,8 @@ int main( int argc, char** argv )
 		}
 		else if( argument == "--pipe" )
 			mode = "pipe";
+		else if( argument == "--script" && hasNext )
+			scriptPath = argv[ ++i ];
 		else if( argument == "--film" && hasNext )
 		{
 			mode       = "film";
@@ -2789,9 +2929,9 @@ int main( int argc, char** argv )
 	if( ran )
 		;
 	else if( mode == "pipe" )
-		result = runPipe( width, height, fps, bpm, 0, true, settings );
+		result = runPipe( width, height, fps, bpm, 0, true, settings, scriptPath );
 	else if( mode == "film" )
-		result = runPipe( width, height, fps, bpm, filmFrames, false, settings );
+		result = runPipe( width, height, fps, bpm, filmFrames, false, settings, scriptPath );
 	else if( mode == "negative" )
 		result = runNegative();
 	else if( mode == "bench" )

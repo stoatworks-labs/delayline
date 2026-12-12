@@ -195,7 +195,8 @@ step "Pipe"
 # The fleet's --pipe frame format, which the video renders through. Two and a
 # half frames in must be exactly two out and a clean exit -- a partial frame is
 # the end of the stream, never a frame -- --film N must be N frames, an option
-# that does not exist and a --set that is not a number must be refused, and a
+# that does not exist and a --set that is not a number must be refused, a cue
+# sheet (--script) must be read and a bad cue refused, and a
 # reader that hangs up must end the run with exit 1, not SIGPIPE's silent 141.
 frame=$(( 64 * 36 * 4 ))
 raw=$( mktemp ); out=$( mktemp )
@@ -221,6 +222,24 @@ status=0
 "$DYTEST" --film 1 --size 64x36 --set "Map=Radial" >/dev/null 2>&1 || status=$?
 [[ "$status" -eq 0 ]] || fail "--set 'Map=Radial' (an option by name) gave exit $status"
 echo "ok   an option that does not exist and a value that is not a number are refused (exit 2); an option by name is taken"
+cues=$( mktemp )
+printf '0 Map Radial\n0 Depth 0.2\n2 Depth 0.8\n2 Freeze 1\n' > "$cues"
+status=0
+"$DYTEST" --film 3 --size 64x36 --script "$cues" > "$out" 2>/dev/null || status=$?
+got=$( wc -c < "$out" | tr -d ' ' )
+[[ "$status" -eq 0 && "$got" == "$(( frame * 3 ))" ]] || fail "a good cue sheet gave $got bytes, exit $status"
+# Read from a file, not a pipe: a writer killed by SIGPIPE would fail the
+# pipeline whatever dytest did, and the refusal would pass for the wrong reason.
+printf '0 No Such Control 0.5\n' > "$cues"
+status=0
+"$DYTEST" --pipe --size 64x36 --script "$cues" < "$raw" >/dev/null 2>&1 || status=$?
+[[ "$status" -eq 2 ]] || fail "a cue naming no parameter gave exit $status, not 2"
+printf '0 Map Spiral\n' > "$cues"
+status=0
+"$DYTEST" --pipe --size 64x36 --script "$cues" < "$raw" >/dev/null 2>&1 || status=$?
+[[ "$status" -eq 2 ]] || fail "a cue naming no option gave exit $status, not 2"
+rm -f "$cues"
+echo "ok   --script: a cue sheet is read; a cue naming no parameter or no option is refused (exit 2)"
 head -c $(( frame * 20 )) /dev/zero > "$raw"
 set +e
 "$DYTEST" --pipe --size 64x36 < "$raw" 2>/dev/null | head -c 1 >/dev/null
