@@ -87,8 +87,8 @@ sign rather than assuming it (0.6667 and 2.0000 at v g = +0.5 and −0.5).
 - **Every reallocation primes**: every layer is the frame being written. First frame,
   resize, a new History or History Res: the delayed picture is the clip as it is now,
   never black, never the old raster. (Photofinish's bug was a resize that kept the old
-  film.) The cost is one hitch: 20 ms at 720p, 40–50 ms at 1080p, up to 95 ms at 4K
-  (`--bench`). History is a set-and-leave control: dragging it up reallocates at every
+  film.) The cost is one hitch: about 20 ms at 720p, 50–130 ms at 1080p Full, 60–105 ms
+  at 4K (`--bench`, two runs). History is a set-and-leave control: dragging it up reallocates at every
   step that outgrows the headroom.
 - **Freeze** stops writing; the ring and Head stay, so Depth and the map scrub the frozen
   seconds. Frozen, only a new raster reallocates (the frozen frames cannot be drawn at a

@@ -139,19 +139,20 @@ Memory scales with History: 20 s at 1080p Half wants 2.5 GB and is held to 1 GiB
 ### Cost
 
 GPU time by `GL_TIME_ELAPSED`, median of 120 frames after a warm-up, at the defaults
-(Vertical, Depth 1.5 s, Blend on), on a GPU shared with other work, so the small numbers
-wobble from run to run:
+(Vertical, Depth 1.5 s, Blend on; the 4K Full ring held to 32 frames), on a GPU shared
+with other work, so the small numbers wobble from run to run:
 
 | | Full | Half | Quarter |
 | --- | --- | --- | --- |
-| 720p | COST720F ms | COST720H ms | COST720Q ms |
-| 1080p | COST1080F ms | COST1080H ms | COST1080Q ms |
-| 4K | COST4KF ms | COST4KH ms | COST4KQ ms |
+| 720p | 0.18 ms | 0.23 ms | 0.21 ms |
+| 1080p | 0.28 ms | 0.22 ms | 0.22 ms |
+| 4K | 1.05 ms | 0.93 ms | 0.96 ms |
 
-Luma with Map Smooth at 0.5 adds the blur (COSTLUMA ms at 1080p Half). Allocating and
-priming a ring is a one-off hitch: PRIME720 ms at 720p, PRIME1080 ms at 1080p Full,
-up to PRIME4K ms at 4K. It happens on load, on a resize, and when History or History Res
-changes, so History is a set-and-leave control. macOS figures only.
+Luma with Map Smooth at 0.5 adds the blur (0.41 ms at 1080p Half). Allocating and
+priming a ring is a one-off hitch, and the slowest number here: about 20 ms at 720p,
+20–45 ms at 1080p Quarter and Half, 50–130 ms at 1080p Full, 60–105 ms at 4K (two
+runs; it varies with what else the GPU is doing). It happens on load, on a resize, and
+when History or History Res changes, so History is a set-and-leave control. macOS figures only.
 
 ### Not established
 
