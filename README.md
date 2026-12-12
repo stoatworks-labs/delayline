@@ -90,7 +90,9 @@ History 2 s at Half.
 
 ## Status
 
-**v0.1.1**, not released. Measured offline on one Mac, and in Arena 7.29.0 on the same Mac.
+**v0.1.1, 2026-12-12, the first release** (0.1.0 was never released). Measured offline on one
+Mac, and in Arena 7.29.0 on the same Mac. The Windows build compiles in CI and has not
+yet been loaded into Resolume.
 
 ### What Arena found in 0.1.0, and what 0.1.1 changes
 
@@ -208,11 +210,10 @@ History is a set-and-leave control. macOS figures only.
 
 ### Not established
 
-0.1.1 has **not been loaded into Resolume**; 0.1.0 was, once, on this Mac, and the fixes
-above are measured against a synthetic host only. Nobody has seen how Sync follows
-Arena's transport, what a GPU other than this Mac's makes of it, or what a 1 GiB ring
-does next to Resolume's own memory. The Windows build is written and has never been
-compiled.
+The fixes above were measured against a synthetic host and then confirmed once in Arena
+7.29.0 on this Mac (above). Nobody has seen how Sync follows Arena's transport, what a GPU
+other than this Mac's makes of it, or what a 1 GiB ring does next to Resolume's own memory.
+The Windows build compiles in CI; it has not yet been loaded into Resolume.
 
 Not in 0.1.x:
 
@@ -220,9 +221,11 @@ Not in 0.1.x:
 - Audio-driven delay.
 - OpenFX.
 - The browser demo.
-- The user guide.
 
 AGENTS.md lists what else is assumed.
+
+The [user guide](docs/USER-GUIDE.md) ([on the site](https://stoatworks-labs.com/software/delayline/guide/))
+covers every control, the maps, recipes and what to do when it looks wrong.
 
 ## Build
 

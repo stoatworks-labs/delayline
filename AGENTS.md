@@ -196,13 +196,11 @@ The fix, as decided:
   is off). Step i of N reads d = i/(N − 1), so the first strip is now and the last is
   Depth.
 - **Not in 0.1.0** (the spec's list): a second input as the delay map (the mixer form),
-  audio-driven delay, OpenFX, the browser demo, the user guide. Each is a line in the
-  README's Status.
-- **The About block** is a provisional hand copy (`source/StoatworksAbout.h`), written
-  from slitscan's generated one with `guide = ""` (no user guide), so its buttons are
-  Project page, Source on GitHub and Support the work. Its URLs are the fleet's pattern
-  for a project that does not exist yet. Replace it with the backend's generated file
-  when delayline has an entry there; the same for `ATTRIBUTIONS.md`.
+  audio-driven delay, OpenFX, the browser demo. Each is a line in the README's Status.
+- **The About block** (`source/StoatworksAbout.h`) and `ATTRIBUTIONS.md` are generated
+  by the backend's sync scripts from the website's projects.json and the backend's
+  attributions. Its buttons are User guide, Project page, Source on GitHub and Support
+  the work, so the parameter count is 21 (wincheck's -Params in release.yml).
 
 ## The traps actually hit
 
@@ -342,9 +340,9 @@ them. That run exits 1 on purpose.
   there found the two bugs above: one 257 MB ring at ~120 fps with no reallocation,
   Freeze bit-static on four maps, the delay at 1.503 s a frame height against Depth
   1.50, every control live (README, Status). Not tried: a live camera, Avenue, other
-  GPUs, Windows (the Windows build in CI has never run).
-- Not in 0.1.0: the second-input delay map (mixer), audio-driven delay, OpenFX, the
-  browser demo, the user guide.
+  GPUs, Windows (the Windows build compiles in CI; not yet loaded in Resolume).
+- Not in 0.1.x: the second-input delay map (mixer), audio-driven delay, OpenFX, the
+  browser demo.
 - Not built: a ring that keeps its contents across a History change (it reprimes);
   a ring above 1 GiB; temporal blending across more than two frames.
 - Open questions for Allan: whether 1 GiB is the right budget (and whether it should be a

@@ -70,7 +70,7 @@ jobs:
       - name: Check the DLL (Windows)
         if: runner.os == 'Windows'
         run: |
-          ./tools/wincheck.ps1 -Dll "build/Release/Delayline.dll" -Name "SW Delayline" -Id DY01 -Kind effect -Params 20
+          ./tools/wincheck.ps1 -Dll "build/Release/Delayline.dll" -Name "SW Delayline" -Id DY01 -Kind effect -Params 21
           if( $LASTEXITCODE ) { exit $LASTEXITCODE }
 
       - name: Derive version
