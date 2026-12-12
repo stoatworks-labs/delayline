@@ -31,7 +31,11 @@ MUTANTS=(
 	"source/Shaders.cpp|t * ( t * 6.0 - 15.0 ) + 10.0|t * ( t * 6.0 - 16.0 ) + 10.0|--map|GLSL: Noise's quintic fade off, 5 -> 6"
 	"source/Shaders.cpp|* 277803737u;|* 277803738u;|--map|GLSL: PCG's multiplier off by one, 7 -> 8"
 	"source/Shaders.cpp|return fract( Repeats * alongAxis( p ) - BandPhase );|return fract( Repeats * alongAxis( p ) + BandPhase );|--map|GLSL: Bands drifting the wrong way, - -> +"
-	"source/Shaders.cpp|int n   = min( int( floor( k + 0.5 ) )|int n   = min( int( floor( k + 0.6 ) )|--map|GLSL: the nearest frame rounded at 0.4, 5 -> 6"
+	"source/Shaders.cpp|int n   = min( k + ( f >= 0.5 ? 1 : 0 ) + late, last );|int n   = min( k + ( f >= 0.6 ? 1 : 0 ) + late, last );|--map|GLSL: the nearest layer rounded at 0.6 of the way, 5 -> 6"
+	"source/Shaders.cpp|if( ageOf( mid ) <= tau )|if( ageOf( mid ) >= tau )|--map|GLSL: the time lookup's binary search turned round, < -> >"
+	"source/Shaders.cpp|while( hi - lo > 1 )|while( hi - lo > 2 )|--map|GLSL: the time lookup stopping a layer short, 1 -> 2"
+	"source/Shaders.cpp|f        = ( tau - a0 ) / ( ageOf( hi ) - a0 );|f        = ( tau + a0 ) / ( ageOf( hi ) - a0 );|--map|GLSL: the fraction between two layers measured from the wrong end, - -> +"
+	"source/Shaders.cpp|vec4 present = Frozen != 0 && !hooked( kHookLiveKey )|vec4 present = Frozen == 0 && !hooked( kHookLiveKey )|--freeze|GLSL: frozen, the key filled from the live clip, ! -> ="
 	"source/Shaders.cpp|( Head - back + Layers ) % Layers|( Head + back + Layers ) % Layers|--map|GLSL: the ring read forwards, - -> +"
 	"source/Shaders.cpp|delayed     = n1 == n0 ? a : a + ( b - a ) * f;|delayed     = n1 == n0 ? a : a + ( b + a ) * f;|--map|GLSL: the blend between frames from their sum, - -> +"
 	"source/Shaders.cpp|float w     = clamp( ( delta - kKeyLow ) / kKeyWidth, 0.0, 1.0 );|float w     = clamp( ( delta + kKeyLow ) / kKeyWidth, 0.0, 1.0 );|--static|GLSL: the detail key showing the small ring where nothing moved, - -> +"
@@ -45,7 +49,13 @@ MUTANTS=(
 	"source/Timing.cpp|int allocate  = plan.wanted + plan.wanted / 16 + 2;|int allocate  = plan.wanted - plan.wanted / 16 + 2;|--ring|C++: the ring's headroom gone, so a wobbling frame rate reallocates it, + -> -"
 	"source/Timing.cpp|sorted[ i ] <= 1.5 * median|sorted[ i ] <= 1.0 * median|--ring|C++: the frame rate from the intervals below the median only, 5 -> 0"
 	"source/Controls.cpp|units * 4.0 * beat|units * 5.0 * beat|--plan|C++: a bar of five beats, 4 -> 5"
-	"source/Delayline.cpp|head = ( head + 1 ) % ring.Layers();|head = ( head + 2 ) % ring.Layers();|--map|C++: the write head skipping a layer, 1 -> 2"
+	"source/Delayline.cpp|head = ( head + 1 ) % layers;|head = ( head + 2 ) % layers;|--map|C++: the write head skipping a layer, 1 -> 2"
+	"source/Delayline.cpp|recordClock += std::round( dt * 1e6 ) / 1e6;|recordClock += std::round( dt * 1e6 ) / 1e7;|--map|C++: the layers' times a tenth of the host's, 6 -> 7"
+	"source/Delayline.cpp|= recordClock - back / kRecordRate;|= recordClock + back / kRecordRate;|--prime|C++: the prime's layers dated in the future, - -> +"
+	"source/Timing.h|constexpr double kRecordRate = 60.0;|constexpr double kRecordRate = 90.0;|--plan|C++: the recording rate 90, so a 118 fps host takes more memory than a 60, 6 -> 9"
+	"source/Timing.h|return fps < kRecordRate ? fps : kRecordRate;|return fps > kRecordRate ? fps : kRecordRate;|--ring|C++: the cap turned round, a fast host recorded at its own rate, < -> >"
+	"source/Timing.h|if( !uncapped && t < next - 0.25 * step )|if( !uncapped && t < next - 0.75 * step )|--plan|C++: a layer opened three quarters of an interval early, 2 -> 7"
+	"source/Timing.h|next = std::max( next + step, t + 0.75 * step );|next = std::max( next + step, t + 0.25 * step );|--plan|C++: a stall comes back as a burst of layers, 7 -> 2"
 	"source/Delayline.cpp|static_cast< float >( scale / height )|static_cast< float >( scale * height )|--map|C++: Noise's cells a pixel times the height, / -> *"
 )
 
@@ -93,3 +103,4 @@ done
 
 printf '\nmutants: %d, caught: %d\n' "${#MUTANTS[@]}" "$caught"
 [[ "$caught" -eq "${#MUTANTS[@]}" ]]
+

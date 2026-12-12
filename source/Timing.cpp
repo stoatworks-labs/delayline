@@ -92,10 +92,9 @@ RingPlan PlanRing( int clipWidth, int clipHeight, HistoryRes res, double history
 	return plan;
 }
 
-double DelayFrames( double depthSeconds, double historySeconds, int layers, double fps )
+double DelaySeconds( double depthSeconds, double historySeconds )
 {
-	const double held = static_cast< double >( std::max( layers - 1, 0 ) );
-	return std::clamp( std::min( depthSeconds, historySeconds ) * fps, 0.0, held );
+	return std::clamp( std::min( depthSeconds, historySeconds ), 0.0, historySeconds );
 }
 
 } // namespace delayline

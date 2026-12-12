@@ -3,12 +3,14 @@
 > **AI-assisted project.** This codebase was created with [Claude](https://claude.com/claude-code)
 > (Anthropic), directed and reviewed by a human author. Its behaviour is measured rather
 > than asserted: an offline harness drives the plugin's own class in a headless GL context
-> and checks each claim against a model of its own. Every pixel shows exactly the frame
-> its delay names, for all eight delay maps at every History Res, with none wrong out of
-> 921 600. A still picture comes through bit for bit at every setting. A moving thing is
-> stretched and leaned by the closed form, within its derived bound. 15 negative controls
-> and 24 one-character mutants prove the checks can fail. It has **never been loaded into
-> Resolume**, on any platform. The full rundown is under [Status](#status).
+> and checks each claim against a model of its own. Every pixel shows the moment its delay
+> names, judged by the host's own timestamps, for all eight delay maps at every History
+> Res, at 60, 118 and 144 fps. A still picture comes through bit for bit at every setting,
+> and a frozen one holds bit for bit. A moving thing is stretched and leaned by the closed
+> form, within its derived bound. 19 negative controls and 34 one-character mutants prove
+> the checks can fail. 0.1.0 has been run in Resolume Arena once, on a Mac, which found
+> the two bugs 0.1.1 fixes; 0.1.1 itself has not. The full rundown is under
+> [Status](#status).
 
 Every pixel on its own delay line, as an FFGL effect for [Resolume](https://resolume.com)
 Arena and Avenue. Put a camera on someone and they melt: their head is now, their feet
@@ -38,10 +40,10 @@ the whole frame at once.
 
 ## What falls out
 
-With a map whose delay grows across the frame at g frames per pixel, a thing moving at v
-pixels a frame is drawn **1/(1 + v·g)** its size along the map. Moving towards the long
-delays squashes it; moving towards the short ones stretches it (half a delay-step a frame
-against the map, and it's twice as long). A thing moving across the map leans **v·g
+With a map whose delay grows across the frame at g seconds per pixel, a thing moving at v
+pixels a second is drawn **1/(1 + v·g)** its size along the map. Moving towards the long
+delays squashes it; moving towards the short ones stretches it (v·g = −0.5, and it's
+twice as long). A thing moving across the map leans **v·g
 pixels per pixel**. A walking person under Vertical leans by how fast they walk, and an
 arm swinging up stretches while one swinging down squashes. Quantise turns the map into
 strips, each a plain delayed copy of the clip, with seams where moving things jump.
@@ -87,36 +89,60 @@ History 2 s at Half.
 
 ## Status
 
-**v0.1.0**, not released. Measured offline on one Mac; never run in a host.
+**v0.1.1**, not released. Measured offline on one Mac.
+
+### What Arena found in 0.1.0, and what 0.1.1 changes
+
+Allan ran 0.1.0 in Arena 7.29.0 on this Mac (2026-12-12, driven over REST):
+
+- **The ring broke its memory limit on a 120 Hz display.** Arena drove the plugin at
+  about 118 fps. At the defaults (History 2 s, Half, 1080p) the ring grew to 304 frames,
+  **601 MB**, past the spec's 512 MB, and reallocated **three times** in the first 15 s
+  (130 → 283 → 304 frames), wiping the history each time.
+- **Freeze shimmered.** Paused and frozen, two snapshots 0.8 s apart differed by a mean
+  of 0.6–4.9 levels (p99 14–58), because the delay was counted in frames at an estimated
+  frame rate that wobbles. The delay itself was right: **1.482 s** a frame height,
+  against Depth 1.50.
+
+0.1.1 looks the delay up **by time**: every layer the ring records carries the time it
+was recorded, and each pixel reads the layer (or the two, blended) at its delay in
+seconds. Frozen, nothing changes, so nothing moves. The ring records at most **60 layers
+a second**, whatever the host's rate, so its memory no longer depends on the display:
+the default is 257 MB at 60, 118, 144 or 240 fps, and a host that switches from 60 to
+120 fps keeps its ring. The cost: on a host faster than 60 fps, the delayed parts of the
+picture move 60 times a second (Blend still interpolates between recorded moments; the
+undelayed part, d = 0, is always the clip now). No new controls.
 
 ### Measured offline, on macOS
 
 `tools/verify.sh` passes on this machine (Apple Silicon, macOS 26) against a fresh
 universal Release build, dated 2026-12-12. It runs every picture check at **two
 rasters**, 1280×720 and 320×180, and again on **Apple's software renderer** at 320×180.
-What it establishes:
+The synthetic host runs at 60 fps, and at 118 and 144 fps with every timestamp up to
+2 ms early or late. What it establishes:
 
 | check | result |
 | --- | --- |
 | `--static` | a still picture (with alpha) through all 8 maps, Blend on and off, two depths, Invert and Quantise, at Full, Half and Quarter: **0 values** differ, both rasters |
-| `--map` | every map in [0, 1] and against its closed form (atan2 and hypot in double for Radial and Angular, the hash recomputed for Noise, Rec. 709 for Luma), worst 0.88 of its bound; a card that is a different code every frame: **0 of 921 600** pixels hold the wrong frame for any map at Full, Half or Quarter with Blend off, and with Blend on every pixel is the blend of the two frames either side (worst 0.03 of its bound); also Invert, Quantise 6, Depth in beats at 100 BPM and bars at 150; Noise drifting a pixel a frame and Bands drifting 0.7 repeats a second, to the bound |
-| `--shear` | Horizontal, 60 frames across the frame: a ramp moving with the map at v·g = +0.5 is drawn **0.6667** its size (1/(1 + v·g) = 0.6667), against it **2.0001** (2.0000); moving across it leans **+0.5001** and **−0.5002** rows a column (±0.5000); both rasters, Blend on and off, all within their bounds |
+| `--map` | every map in [0, 1] and against its closed form (atan2 and hypot in double for Radial and Angular, the hash recomputed for Noise, Rec. 709 for Luma); a card that is a different code every frame: **0 of 921 600** pixels wrong for any map at Full, Half or Quarter. With Blend off each pixel holds the layer recorded nearest its delay, and that frame is within **13.1 ms** of t − τ by the host's timestamps (bound: one recording interval, 16.7 ms); with Blend on, the two either side blended by their times. Also Invert, Quantise 6, Depth in beats and bars, Noise and Bands drifting; each layer's recorded age within a few µs of the host's |
+| `--shear` | Horizontal, Depth 1 s across the frame: a ramp moving with the map at v·g = +0.5 is drawn 1/(1 + v·g) = 0.6667 its size, against it 2.0000; moving across it leans ±0.5 rows a column; both rasters, Blend on and off, at 60, 118 and 144 fps, all within their bounds |
+| `--freeze` | frozen while the clip keeps moving: **bit for bit still for 120 frames** for all 8 maps at 60, 118 and 144 fps with jitter, both rasters (Drift 0); Noise and Bands with Drift above 0 keep sliding over the frozen ring, as designed |
 | `--prime` | the first frame at every History Res is the clip (0 pixels differ, 0 black); after a resize, History 1.0 → 1.6 s and Full → Half, every pixel holds a frame from the reallocation on: **0** wrong, **0** black |
-| `--ring` | the ring is the plan at every History Res; Depth 3 s in 0.5 s of History reads 30 frames back; 2 s of History is 130 frames at 60 fps and 66 at 30; a 59.94 fps host with ±2 ms of jitter on every timestamp reads within **0.78%** and keeps one ring for 1200 frames |
-| `--plan` | the frame-rate estimate, the ring's memory at 720p, 1080p and 4K, the 1 GiB budget and the driver's layer limit, Depth's clamp and units, the drift's reduction |
+| `--ring` | the ring is the plan at every History Res; Depth 3 s in 0.5 s of History reads 0.5 s back; History 2 s is 130 layers at 60, 118 and 144 fps at every History Res, allocated once, 60 layers a second (widest gap 20–26 ms); **1200 frames at 118 fps with jitter: 1 allocation, 0 after warm-up**; a host going from 60 to 120 fps: **0** reallocations; 2 s at 30 fps is 66 layers |
+| `--plan` | the frame-rate estimate, the ring's memory at 720p, 1080p and 4K and at 60/118/144/240 fps, the 1 GiB budget and the driver's layer limit, the recording schedule (every frame at 60 fps, 60 a second at 118 and 144, never two less than half an interval apart, no burst after a stall), Depth's clamp and units, the drift |
 | `--clock` | a host clock 499 217 238 ms into its session renders the same take as one starting at 0: Vertical to the bit, Noise and Bands within 1e-5 |
 | `--mix0` | Mix 0 on the moving clip with alpha, all 8 maps, every History Res: **0 values** differ |
 | `--state` | the host's GL state comes back across a resize, texture units and array bindings included |
-| `--negative` | **15** deliberately wrong models, **15** caught |
-| mutation | **24** one-character mutants of the shipped GLSL and C++, **24** caught |
+| `--negative` | **19** deliberately wrong models, **19** caught, among them 0.1.0's count-by-frames delay (fails `--map`, `--shear` and `--freeze`) and an uncapped ring (fails `--ring` and `--plan`) |
+| mutation | **34** one-character mutants of the shipped GLSL and C++, **34** caught |
 | `tools/sweep.py` | all **16** controls measurably change the picture on the moving clip |
 | shaders | all 5 compile through `glslc`, not only through Apple's driver |
 | the bundle | universal (`x86_64 arm64`), exports `plugMain`, ad-hoc signs; `oxbow` reports `SW Delayline` / `DY01` / `effect` and renders 120 frames through `plugMain` |
 
 Each bound is worked out from what can legitimately move a pixel: float rounding of the
-map and of k = d × Depth (a pixel within 64 ulps of a rounding boundary is counted and
-skipped, at most 157 of 921 600), the 8-bit codes, and half a frame's travel with Blend
-off. AGENTS.md has each one.
+map and of τ = d × Depth (a pixel whose nearest layer is within that rounding of a tie is
+counted and skipped), the 8-bit codes, the layers' times to the microsecond, and half
+the widest gap between layers with Blend off. AGENTS.md has each one.
 
 On Apple's software renderer an 8-bit texel comes back one float bit off code/255, so
 frame checks there allow 2⁻²⁰, a four-thousandth of one 8-bit step (any two frames the
@@ -124,8 +150,9 @@ checks use differ by at least 44).
 
 ### Memory
 
-The ring is RGBA8, History × fps + 1 frames with a sixteenth and two more of headroom,
-held to 1 GiB. At the default History of 2 s and 60 fps:
+The ring is RGBA8, History × min(fps, 60) + 1 layers with a sixteenth and two more of
+headroom, held to 1 GiB. At the default History of 2 s, the same at 60, 118 and 144 fps
+(and any faster host):
 
 | | Full | Half | Quarter |
 | --- | --- | --- | --- |
@@ -156,14 +183,13 @@ when History or History Res changes, so History is a set-and-leave control. macO
 
 ### Not established
 
-It's **never been loaded into Resolume**: on this Mac it has only been measured offline
-against the plugin's own class in a headless CGL context, plus an `oxbow` load. Nobody
-has seen how Sync follows Arena's transport, how Resolume's real frame timing sits with
-the frame-rate estimate, what a GPU other than this Mac's makes of it, or what a 1 GiB
-ring does next to Resolume's own memory. The Windows build is written and has never
-been compiled.
+0.1.1 has **not been loaded into Resolume**; 0.1.0 was, once, on this Mac, and the fixes
+above are measured against a synthetic host only. Nobody has seen how Sync follows
+Arena's transport, what a GPU other than this Mac's makes of it, or what a 1 GiB ring
+does next to Resolume's own memory. The Windows build is written and has never been
+compiled.
 
-Not in 0.1.0:
+Not in 0.1.x:
 
 - A second input as the delay map (the Resolume mixer form).
 - Audio-driven delay.

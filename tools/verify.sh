@@ -158,7 +158,7 @@ step "Checks (this Mac's GPU, 1280x720 and 320x180)"
 #---------------------------------------------------------------------------
 # Every claim the README makes, in the order the README makes them. plan and
 # names need no GL context and run once; state runs at its own raster.
-CHECKS="static map shear prime ring clock mix0"
+CHECKS="static map shear prime ring freeze clock mix0"
 for check in $CHECKS state plan names; do
 	if out=$( "$DYTEST" --$check 2>&1 ); then
 		printf '   ok   dytest --%s: %s checks\n' "$check" "$( printf '%s\n' "$out" | grep -c '^  ok' )"

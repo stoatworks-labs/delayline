@@ -30,6 +30,8 @@ const int kHookNoKey    = 8;
 const int kHookNearest  = 16;
 const int kHookAlphaRaw = 32;
 const int kHookFlatLuma = 64;
+const int kHookCount    = 128;
+const int kHookLiveKey  = 256;
 const int kBlurTaps     = 12;
 const float kKeyLow     = 1.0 / 255.0;
 const float kKeyWidth   = 4.0 / 255.0;
@@ -136,7 +138,11 @@ uniform ivec2 RingSize;        //ring texels
 uniform int Scale;             //clip pixels per ring texel
 uniform int Layers;
 uniform int Head;
-uniform float DelayFrames;     //Depth in frames, already clamped to the ring
+uniform sampler2D Ages;        //R32F, Layers x 1: seconds from the newest layer to the one k back
+uniform sampler2D Latest;      //Freeze below Full: the newest frame recorded, full size, RGBA8
+uniform int Frozen;
+uniform float DelaySeconds;    //Depth, already clamped to History
+uniform float CountFps;        //kHookCount only: the estimate a frame count would use
 uniform int MapIndex;
 uniform int BlendFrames;
 uniform int InvertMap;
@@ -246,6 +252,40 @@ float delayMap( vec2 p )
 	return fract( Repeats * alongAxis( p ) - BandPhase );
 }
 
+//How long before the newest layer the one `back` layers back was recorded.
+float ageOf( int back )
+{
+	return texelFetch( Ages, ivec2( back, 0 ), 0 ).r;
+}
+
+//Where in the ring the moment tau seconds before the newest layer lies:
+//layer `back` and the fraction f of the way to the next one back, by their
+//recorded times. Past the oldest layer, the oldest. Ages rise strictly from
+//0, so a binary search keeps age( lo ) <= tau < age( hi ).
+void locate( float tau, out int back, out float f )
+{
+	int last = Layers - 1;
+	if( tau >= ageOf( last ) )
+	{
+		back = last;
+		f    = 0.0;
+		return;
+	}
+	int lo = 0;
+	int hi = last;
+	while( hi - lo > 1 )
+	{
+		int mid = ( lo + hi ) / 2;
+		if( ageOf( mid ) <= tau )
+			lo = mid;
+		else
+			hi = mid;
+	}
+	float a0 = ageOf( lo );
+	back     = lo;
+	f        = ( tau - a0 ) / ( ageOf( hi ) - a0 );
+}
+
 //The ring, `back` frames before the newest. back is in [0, Layers - 1].
 vec4 ringAt( int back, vec2 p )
 {
@@ -272,16 +312,26 @@ void main()
 	if( Steps >= 2 )
 		d = min( floor( d * float( Steps ) ), float( Steps - 1 ) ) / float( Steps - 1 );
 
-	//The delay, in frames. a + ( b - a ) f with f = 0 at a whole frame, and
-	//a == b in a still picture, so both come back as a exactly.
-	float k = d * DelayFrames;
-	int last = Layers - 1;
+	//The delay, in seconds, found in the ring by the layers' own times. a +
+	//( b - a ) f with f = 0 at a layer's moment, and a == b in a still
+	//picture, so both come back as a exactly.
+	float tau = d * DelaySeconds;
+	int last  = Layers - 1;
+	int k;
+	float f;
+	if( hooked( kHookCount ) )
+	{
+		float frames = tau * CountFps;
+		k            = min( int( floor( frames ) ), last );
+		f            = k == last ? 0.0 : frames - floor( frames );
+	}
+	else
+		locate( tau, k, f );
+	int late = hooked( kHookLate ) ? 1 : 0;
 	vec4 delayed;
 	if( BlendFrames != 0 && !hooked( kHookNearest ) )
 	{
-		float whole = floor( k );
-		float f     = k - whole;
-		int n0      = min( int( whole ) + ( hooked( kHookLate ) ? 1 : 0 ), last );
+		int n0      = min( k + late, last );
 		int n1      = min( n0 + 1, last );
 		vec4 a      = ringAt( n0, p );
 		vec4 b      = ringAt( n1, p );
@@ -289,7 +339,7 @@ void main()
 	}
 	else
 	{
-		int n   = min( int( floor( k + 0.5 ) ) + ( hooked( kHookLate ) ? 1 : 0 ), last );
+		int n   = min( k + ( f >= 0.5 ? 1 : 0 ) + late, last );
 		delayed = ringAt( n, p );
 	}
 
@@ -302,7 +352,9 @@ void main()
 		vec4 gap    = abs( delayed - ringAt( 0, p ) );
 		float delta = max( max( gap.r, gap.g ), max( gap.b, gap.a ) );
 		float w     = clamp( ( delta - kKeyLow ) / kKeyWidth, 0.0, 1.0 );
-		delayed     = w <= 0.0 ? now : ( w >= 1.0 ? delayed : now + ( delayed - now ) * w );
+		//Frozen, the present is the last frame recorded, not the clip.
+		vec4 present = Frozen != 0 && !hooked( kHookLiveKey ) ? texelFetch( Latest, ivec2( p ), 0 ) : now;
+		delayed      = w <= 0.0 ? present : ( w >= 1.0 ? delayed : present + ( delayed - present ) * w );
 	}
 
 	//Mix 0 is the clip exactly, alpha included; Mix 1 the delay line exactly.

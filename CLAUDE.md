@@ -6,8 +6,8 @@ how far back each pixel reads: a moving person melts into ribbons, a still room 
 put. C++/GLSL, CMake MODULE → universal `.bundle` (macOS). MIT. ID `DY01`, display name
 `SW Delayline`.
 
-Read `AGENTS.md` before touching the ring's plan, the detail key, the frame-rate estimate
-or the drift.
+Read `AGENTS.md` before touching the ring's plan, the recording schedule, the time
+lookup, the detail key, the frame-rate estimate or the drift.
 
 ## Commands (CMake)
 - Configure: `cmake -B build -DCMAKE_BUILD_TYPE=Release`
@@ -30,15 +30,22 @@ or the drift.
   `~/dev/delayline-tools/oxbow-build/oxbow`, built out of tree from
   `~/Projects/resolume/oxbow`.
 - **The picture**: `--static` (a still picture bit for bit, every map, every History
-  Res), `--map` (every map against its closed form and in [0, 1]; every pixel the frame
-  its delay names, exactly, or the blend of the two either side), `--shear` (the
-  stretch 1/(1 + v·g) and the lean v·g, both directions, Blend on and off).
+  Res), `--map` (every map against its closed form and in [0, 1]; every pixel the layer
+  recorded nearest t − τ, exactly, and within one recording interval of it by the
+  host's timestamps, or the two either side blended by time; at 60 fps, and at 118 and
+  144 with ±2 ms jitter), `--shear` (the stretch 1/(1 + v·g) and the lean v·g, both
+  directions, Blend on and off, at 60/118/144 fps), `--freeze` (frozen, the output is
+  bit for bit still for 120 frames at 60/118/144 fps with jitter, every map; Noise and
+  Bands with Drift above 0 keep sliding, by design).
 - **The ring**: `--prime` (first frame and every reallocation: no black, nothing stale),
-  `--ring` (the plan, the budget, Depth's clamp, a 30 fps host), `--plan` (no GL: the
-  frame-rate estimate, the plan at 720p/1080p/4K, Depth's units, the drift).
+  `--ring` (the plan, the budget, Depth's clamp, a 30 fps host; the same ring at
+  60/118/144 fps for every History Res, allocated once; 1200 jittered frames at 118 fps
+  with no reallocation; a 60 → 120 fps switch with no reprime), `--plan` (no GL: the
+  frame-rate estimate, the plan at 720p/1080p/4K and at 60/118/144/240 fps, the
+  recording schedule, Depth's units, the drift).
 - **The rest**: `--clock` (499,217,238 ms vs 0), `--mix0` (Mix 0 is the clip, alpha
   included), `--state`, `--names`.
-- The checks can fail: `--negative` (14 wrong models), `tools/mutate.sh` (22 mutants).
+- The checks can fail: `--negative` (19 wrong models), `tools/mutate.sh` (34 mutants).
 - No dead controls: `python3 tools/sweep.py` (16 swept, all live; `--bare` lists the
   ones that only act with another set).
 - Render cost and ring memory: `./build/dytest --bench`. The only place a 4K ring is
@@ -50,19 +57,24 @@ or the drift.
   `tools/wincheck.ps1 -Params 20` (16 controls, the About text and three buttons).
 
 ## Notes
-- **The ring** (`Ring.{h,cpp}`) is one `GL_TEXTURE_2D_ARRAY`, RGBA8, a layer a frame,
-  History × fps + 1 layers at the clip's size over 1, 2 or 4, held to 1 GiB and to
-  `GL_MAX_ARRAY_TEXTURE_LAYERS`. `Head` is the newest layer; a frame k back is
+- **The ring** (`Ring.{h,cpp}`) is one `GL_TEXTURE_2D_ARRAY`, RGBA8, recorded at most
+  `kRecordRate` = 60 layers a second (`RecordSchedule`), History × min(fps, 60) + 1
+  layers at the clip's size over 1, 2 or 4, held to 1 GiB and to
+  `GL_MAX_ARRAY_TEXTURE_LAYERS`. `Head` is the newest layer and always the clip now
+  (each frame opens a layer or rewrites the newest); k back is
   `( Head - k + Layers ) % Layers`, integers only.
+- **The delay is looked up by time**: every layer carries its recording time; each
+  frame the CPU uploads the ages (R32F, Layers × 1) and the shader binary-searches them
+  for τ = d · min(Depth, History). The fps estimate is for the plan only. Frozen, the
+  ages cannot change, so the output is still.
 - **Every reallocation primes** every layer with the frame being written, so the first
   frame and the first after a resize, a new History or a new History Res are the clip,
   never black and never the old raster.
 - **The detail key**: below Full, where the frame k back matches the newest (in the
   ring) to 1/255, the clip as it is now is shown, full size; past 5/255 the ring's;
   linear between. That is why a still picture is bit for bit at Half and Quarter.
-- **fps is measured**: the median of the last 15 frame intervals, snapped to 1/1024 fps,
-  60 until the first interval. Depth and History are seconds (or beats, bars); frames
-  are derived.
+- **fps is measured** (for the plan only): the mean of the last 30 intervals within
+  0.5–1.5× their median, snapped to 1/1024 fps, 60 until eight intervals.
 - **The drift is double on the CPU** (`Timing.h` `Drift`), each axis reduced into the
   256-cell lattice period, Bands' phase into [0, 1), before it reaches the GPU as floats.
 - **No trig in the GLSL.** Angle's direction comes from the CPU; Angular's hand is
@@ -87,8 +99,11 @@ or the drift.
   they are generated: replace them when the backend's sync scripts know this repo.
 
 ## Not done yet
-- Never loaded into Resolume, on any platform. Measured offline and through `oxbow` only.
-- Not in 0.1.0: a second input as the delay map (Resolume mixer), audio-driven delay,
+- 0.1.0 was run in Arena 7.29.0 on this Mac by Allan (2026-12-12, over REST): 118 fps,
+  a 601 MB ring and 3 reallocations at the defaults, and a shimmering Freeze. 0.1.1
+  (sampling by time, the 60 a second cap) is the fix, measured offline only: it has not
+  been back in Arena. Never loaded on Windows.
+- Not in 0.1.x: a second input as the delay map (Resolume mixer), audio-driven delay,
   OpenFX, the browser demo, the user guide.
 
 ## Diagnostics

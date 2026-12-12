@@ -19,17 +19,23 @@ Nothing is warped on purpose: the shapes are where the thing *was*.
 
 Three parts:
 
-1. **The ring** (`Ring.{h,cpp}`, `Timing.{h,cpp}`'s `PlanRing`). One
-   `GL_TEXTURE_2D_ARRAY`, RGBA8, a layer a frame. History seconds × the measured frame
-   rate + 1 layers (the frame being written and History's worth behind it), with a
-   sixteenth and two frames of headroom, at the clip's size over 1, 2 or 4 (History Res,
-   rounded up). `Head` is the newest layer; k frames back is
+1. **The ring** (`Ring.{h,cpp}`, `Timing.{h,cpp}`'s `PlanRing` and `RecordSchedule`).
+   One `GL_TEXTURE_2D_ARRAY`, RGBA8. It records at most `kRecordRate` = 60 layers a
+   second, whatever the host's rate, and every layer carries the time it was recorded.
+   History × min(measured fps, 60) + 1 layers (History's worth behind the newest), with
+   a sixteenth and two of headroom, at the clip's size over 1, 2 or 4 (History Res,
+   rounded up). `Head` is the newest layer, and is always the clip now: each frame
+   either opens a new layer or writes the newest again. k layers back is
    `( Head − k + Layers ) % Layers`, integers only.
 2. **The delay pass** (`Shaders.cpp`'s `kDelayFragment`). For each pixel: the map d,
-   Invert, Quantise, then k = d · DelayFrames. Blend off: the frame round(k) back. Blend
-   on: a + (b − a)·f between floor(k) and the next. Full reads the ring with
-   `texelFetch`; Half and Quarter read it bilinearly in space (never across layers: an
-   array does not filter between them) and go through the detail key. Then Mix.
+   Invert, Quantise, then τ = d · min(Depth, History) in seconds. The CPU uploads each
+   frame an R32F `Ages` texture, Layers × 1: seconds from the newest layer back to each
+   (as recorded, not as counted). The shader binary-searches it for the two layers
+   either side of τ and the fraction f of the way between them by their times. Blend
+   off: the nearer of the two. Blend on: a + (b − a)·f. Past the oldest layer, the
+   oldest. Full reads the ring with `texelFetch`; Half and Quarter read it bilinearly in
+   space (never across layers: an array does not filter between them) and go through
+   the detail key. Then Mix.
 3. **The maps.** Horizontal, Vertical (top 0, bottom 1: a figure's feet lag its head),
    Diagonal (along Angle, 0 at the frame's first corner, 1 at its last), Radial (0 at the
    centre, 1 at the farthest corner), Angular (clockwise from twelve o'clock about the
@@ -40,15 +46,16 @@ Three parts:
 
 ### What falls out: stretch and lean
 
-With the Horizontal map at g frames per pixel (g = DelayFrames / (W − 1)), a thing
-moving at v pixels a frame is
+With the Horizontal map at g seconds per pixel (g = Depth / (W − 1)), a thing
+moving at v pixels a second is
 
     out(x) = f( x − v (t − g x) ) = f( x (1 + v g) − v t )
 
 so it is drawn **1/(1 + v g)** its size along the map: squashed when it moves towards
 the long delays (v g > 0), stretched when it moves towards the short ones (v g < 0), and
-mirrored past v g = −1. A thing moving across the map at v rows a frame leans **v g rows
-a column**. `--shear` measures both at v g = ±0.5 at both rasters, Blend on and off.
+mirrored past v g = −1. A thing moving across the map at v rows a second leans **v g
+rows a column**. `--shear` measures both at v g = ±0.5 at both rasters, Blend on and
+off, at 60 fps and at 118 and 144 fps with 2 ms of jitter.
 
 The spec words the stretch as "w/(1 − v·g) wide when it moves with the gradient". That
 is the same law with the opposite sign convention for "with": moving *with* the delay's
@@ -66,10 +73,11 @@ sign rather than assuming it (0.6667 and 2.0000 at v g = +0.5 and −0.5).
 - **Depth** is seconds 0–8, beats 0–16 or bars 0–4 (Sync), quadratic in the slider so
   the short delays get the travel. At 120 BPM a slider position means the same delay in
   all three units, so switching Sync there changes nothing (the sweep runs Sync at 90).
-  Depth never reaches past History: `DelayFrames = min(Depth, History) × fps`, clamped
-  to the ring.
+  Depth never reaches past History: `DelaySeconds = min(Depth, History)`; the shader
+  never reads past the oldest layer.
 - **History** 0.25–20 s, geometric. **History Res** Full, Half, Quarter.
-- **The frame rate is measured**, because FFGL does not say it and Depth is in seconds:
+- **The frame rate is measured**, for the ring's plan only (since 0.1.1: before it,
+  Depth's frames were τ × the estimate, and the estimate's wobble was the delay's):
   the mean of the last 30 frame intervals that lie within half and one and a half times
   their median, inverted, clamped to 10–240 fps, snapped to 1/1024 fps, and 60 until
   there are eight intervals. The first version was the median of 15 intervals; the
@@ -90,9 +98,69 @@ sign rather than assuming it (0.6667 and 2.0000 at v g = +0.5 and −0.5).
   film.) The cost is one hitch: about 20 ms at 720p, 50–130 ms at 1080p Full, 60–105 ms
   at 4K (`--bench`, two runs). History is a set-and-leave control: dragging it up reallocates at every
   step that outgrows the headroom.
-- **Freeze** stops writing; the ring and Head stay, so Depth and the map scrub the frozen
-  seconds. Frozen, only a new raster reallocates (the frozen frames cannot be drawn at a
-  new size).
+- **Freeze** stops writing; the ring, Head and the layers' times stay, so the ages the
+  shader searches do not change and the output is bit for bit still (`--freeze`), and
+  Depth and the map scrub the frozen seconds. The recording clock stops too, so on
+  release the ring takes up where it left off rather than looking a freeze's length
+  old. Below Full the detail key's "present" is then the last frame recorded, kept at
+  full size in a `Latest` buffer, not the live clip (Mix still mixes with the live clip,
+  which is what Mix is). Frozen, only a new raster reallocates (the frozen frames cannot
+  be drawn at a new size). Noise and Bands with Drift above 0 keep sliding over the
+  frozen ring: Drift moves the map, not the ring.
+
+### 0.1.1: sampling by time (2026-12-12)
+
+Allan ran 0.1.0 in Arena 7.29.0 on this Mac over REST (2026-12-12) and found two bugs:
+
+1. **The ring outgrew its budget at a 120 Hz display.** Arena drove the plugin at about
+   118 fps (the log: `fps=118.177734`). At the defaults (History 2 s, Half, 1080p) the
+   ring grew to 304 frames, **601 MB**, past the spec's 512 MB, and reallocated **three
+   times** in the first ~15 s (130 → 283 (560 MB) → 304), each one wiping the history.
+2. **Freeze shimmered.** With the clip paused and frozen, snapshots 0.8 s apart
+   differed by a mean of 0.6–4.9 levels (p99 14–58), Vertical at Depth 1.5 s. The delay
+   in frames was τ × fps, and the fps estimate wobbles, so the frame a pixel read moved
+   with it. The slope itself was right: 1.482 s a frame height against Depth 1.50.
+
+The fix, as decided:
+
+- **Sample by time, not by count.** Every layer carries the recording clock's time when
+  it was written (`layerTime`, double). Each frame the CPU turns those into ages,
+  newest first, and uploads them as an R32F texture, Layers × 1 (a 2D texture, not 1D:
+  WebGL2 has no 1D textures, and the browser demo will want the same shader). The
+  shader binary-searches it (Layers ≤ 2048, so at most 11 steps a pixel; the cost did
+  not show in `--bench`). Blend interpolates between the bracketing layers by time;
+  Blend off takes the nearer. Frozen, nothing is written, so the ages are fixed and the
+  output cannot move. The frame-rate estimate now matters for the plan alone. The
+  ages are an exact restatement, not a lookup table sampled from 0 to Depth: a table
+  would add its own resolution to the delay, and the search is cheap.
+- **The recording clock** is the host's intervals summed, each rounded to the
+  microsecond and clamped as before (0–0.25 s). Rounding each interval is what keeps
+  `--clock` bit exact: a clock 499 million ms in gives intervals that differ from a
+  clock at 0 by 6e-11 s, which a microsecond grid absorbs. It never jumps (the clock
+  unit vote settling is a frame of nothing), and it stops while frozen.
+- **Cap the recording rate at R = 60 layers a second** (`kRecordRate`), a constant, not
+  a control. Each frame either opens a new layer or rewrites the newest one, so the
+  newest is always the clip now. A layer opens once the clock reaches a schedule that
+  steps 1/R at a time, up to a quarter step early; after a stall the schedule restarts
+  three quarters of a step on, so no burst. A 60 fps host with ±2 ms of jitter opens a
+  layer every frame; a 118 fps host every second frame or so, 144 fps every second or
+  third; no two layers less than half a step apart; at most 2R + 1 in any 2 s
+  (`--plan`). A control did not earn its place: at 60 the default ring is 257 MB at
+  any rate, and above 60 the extra layers would only cost memory.
+- **The cost of R = 60**: the delayed picture moves at most 60 times a second. On a 120
+  or 144 Hz host, the delayed parts of the frame update at 60 (with Blend on, each
+  output frame still interpolates between two recorded moments by its own delay, so a
+  smooth map stays smooth, but motion between two recorded moments is not in the
+  ring). The present (d = 0) is always the clip now. Measured with ±2 ms of jitter
+  (`--ring`, `--map`): the widest gap between two layers is 20.4 ms at 60 fps, 25.8 ms
+  at 118 (three host frames) and 23.5 ms at 144, and Blend off shows a moment at most
+  13.1 ms from the one asked for (one interval is 16.7 ms).
+- **The plan** is History × min(fps, R) + 1 with the old headroom and hysteresis. At
+  60, 118, 144 and 240 fps it is the same ring; a host that goes from 60 to 120 fps
+  (a window dragged to a 120 Hz screen) does not reallocate or reprime.
+- **Priming** gives the primed layers times a recording step apart behind now, so a
+  fresh ring looks like History of a still clip.
+
 - **The detail key.** Below Full the ring is a smaller copy, and showing it everywhere
   would soften a still picture, which the spec says must pass unchanged at any setting.
   So the delay pass compares the frame it reads with the newest frame, both from the
@@ -228,22 +296,33 @@ All of it runs again on Apple's software renderer at 320×180 in `verify.sh`, wh
 
 ## The negative controls and mutants
 
-`--negative` (15 wrong models, each required to fail its check): no detail key
+`--negative` (19 wrong models, each required to fail its check): no detail key
 (`--static`); every pixel a frame late, the ring read forwards, Blend ignored, luma from
-green alone, the frame rate taken as 50 (`--map`); the rate taken as 50 and the ring read
-forwards (`--shear`); a new ring written at its head only (`--prime`); History Res
-ignored (`--ring` and `--plan`); the rate taken as 50 (`--plan`); the median-only
-estimator (`--ring`); a millisecond host read as seconds (`--clock`); Mix leaving the
-delayed alpha (`--mix0`). All 15 caught.
+green alone, the delay counted in frames at the estimated rate (0.1.0's model) (`--map`);
+the count model and the ring read forwards (`--shear`); the count model, and frozen the
+key filling from the live clip (`--freeze`: the count model moves the frozen picture even
+at 60 fps with 2 ms of jitter, which is Arena's shimmer); a new ring written at its head
+only (`--prime`); History Res ignored (`--ring` and `--plan`); the rate taken as 50
+(`--plan`); the median-only estimator (`--ring`); no recording-rate cap (`--ring` and
+`--plan`: four reallocations after a 60 → 120 fps switch); a millisecond host read as
+seconds (`--clock`); Mix leaving the delayed alpha (`--mix0`). All 19 caught.
 
-`tools/mutate.sh` changes one character of the shipped GLSL or C++ 24 times and requires
+`tools/mutate.sh` changes one character of the shipped GLSL or C++ 34 times and requires
 the named check to fail (a 300 s limit; a timeout counts as caught): Horizontal's and
 Vertical's half-pixel, Radial's far corner, the atan coefficient and Angular's mirror,
 Noise's fade and PCG's multiplier, Bands' drift sign, the nearest frame's rounding, the
 ring's direction, the blend, the detail key's threshold, the write pass's box average and
 Full's edge clamp, the Rec. 709 green, Mix 1, the ring's +1 frame, the frame rate's
 inversion, the headroom, the estimator's inlier window, Bands' phase, the bar's four
-beats, the write head's step, Noise's cells a pixel. All 24 caught.
+beats, the write head's step, Noise's cells a pixel; and for 0.1.1 the time lookup
+(the binary search's comparison, its stopping rule, the fraction's origin), the frozen
+key's source, the recording clock's unit, the prime's dates, the recording rate, the
+cap's direction, the schedule's early allowance and its restart after a stall. All 34
+caught. The prime's dates were the one a first run missed: `--prime` judged the frame
+shown only against the plugin's own ages, so dating the primed layers in the future
+fooled the reference along with the shader. `--prime` now also judges it by the host's
+timestamps (within one recording interval of t − τ wherever τ reaches a moment recorded
+since the reallocation), and catches it.
 
 ## The sweep's honest list
 
@@ -258,9 +337,10 @@ them. That run exits 1 on purpose.
 
 ## Not done
 
-- **Never loaded into Resolume**, on any platform. On this Mac it has been measured
-  against the plugin's own class in a headless CGL context and loaded through `oxbow`
-  (probe and selftest); the Windows build in CI has never run (no remote).
+- **0.1.1 has not been in Resolume.** 0.1.0 was run in Arena 7.29.0 on this Mac by
+  Allan (2026-12-12), which is where the two bugs above came from; the fix is measured
+  offline only, against a synthetic host at 60, 118 and 144 fps. Never loaded on
+  Windows; the Windows build in CI has never run (no remote).
 - Not in 0.1.0: the second-input delay map (mixer), audio-driven delay, OpenFX, the
   browser demo, the user guide.
 - Not built: a ring that keeps its contents across a History change (it reprimes);

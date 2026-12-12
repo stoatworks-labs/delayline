@@ -15,8 +15,9 @@
 	3. **blur** -- Map on Luma with Map Smooth above 0: a separable Gaussian
 	   over the luma map, twice (across, then up).
 	4. **delay** -- to the host: for each pixel, its delay map d in [0, 1],
-	   its delay in frames k = d x Depth x fps, and the ring read k frames
-	   back -- the nearest frame, or the two either side blended. When the ring
+	   its delay tau = d x Depth in seconds, found in the ring by the times
+	   its layers were recorded (the `Ages` texture) -- the nearest layer, or
+	   the two either side blended by time. When the ring
 	   is stored below Full, the **detail key** shows the clip as it is now
 	   wherever the frame k back matches the newest one to within the ring's
 	   own rounding, so a still picture keeps its full resolution (AGENTS.md).
@@ -72,7 +73,9 @@ enum Hook : int
 	kHookNoKey    = 1 << 3,///< no detail key: Half and Quarter always show the ring
 	kHookNearest  = 1 << 4,///< Blend ignored: always the nearest frame
 	kHookAlphaRaw = 1 << 5,///< Mix leaves alpha alone: always the delayed alpha
-	kHookFlatLuma = 1 << 6 ///< luma from green alone, not Rec. 709
+	kHookFlatLuma = 1 << 6,///< luma from green alone, not Rec. 709
+	kHookCount    = 1 << 7,///< the delay counted in frames at the estimated rate, not looked up by time
+	kHookLiveKey  = 1 << 8 ///< frozen, the detail key fills from the live clip, not the last frame recorded
 };
 
 } // namespace delayline::shaders

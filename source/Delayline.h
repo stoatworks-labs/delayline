@@ -9,6 +9,7 @@
 #include <FFGLSDK.h>
 
 #include <string>
+#include <vector>
 
 // After FFGLSDK.h, which is where FFUInt32 comes from.
 #include "StoatworksAboutParams.h"
@@ -95,11 +96,32 @@ public:
 	{
 		frameRate.SetMedianOnlyForTest( on );
 	}
-
-	/// Depth in frames, as the last frame's shader got it.
-	double LastDelayFrames() const
+	/// The --ring negative control: no recording-rate cap, a layer every frame.
+	void SetUncappedForTest( bool on )
 	{
-		return lastDelayFrames;
+		uncapped = on;
+		schedule.SetUncappedForTest( on );
+	}
+
+	/// Depth in seconds, as the last frame's shader got it.
+	double LastDelaySeconds() const
+	{
+		return lastDelaySeconds;
+	}
+	/// Seconds from the newest layer back to each layer, newest first, as the
+	/// last frame's shader got them.
+	const std::vector< float >& AgesForTest() const
+	{
+		return ages;
+	}
+	/// Which ProcessOpenGL call (counted from 1) wrote each layer, newest first.
+	std::vector< long > LayerCallsForTest() const
+	{
+		std::vector< long > calls;
+		const int layers = static_cast< int >( layerCall.size() );
+		for( int back = 0; back < layers; ++back )
+			calls.push_back( layerCall[ static_cast< size_t >( ( head - back + layers ) % layers ) ] );
+		return calls;
 	}
 	/// The ring the last frame planned, and the one it has.
 	const RingPlan& LastPlan() const
@@ -131,6 +153,7 @@ private:
 	void UpdateClock();
 	bool ensureRing( const RingPlan& plan, GLsizei clipWidth, GLsizei clipHeight, bool& fresh );
 	void writeLayer( GLint layer, const FFGLTextureStruct& source, int scale );
+	void writeLatest( const FFGLTextureStruct& source );
 	void buildLumaMap( int scale );
 
 	float params[ PT_COUNT ] = {};
@@ -144,6 +167,8 @@ private:
 	Ring ring;
 	PassBuffer lumaMap;   ///< R32F, the ring's size: Map on Luma
 	PassBuffer lumaSpare; ///< R32F: the blur's first direction
+	PassBuffer latest;    ///< RGBA8, the clip's size: the newest frame recorded (below Full)
+	GLuint agesTexture = 0;///< R32F, Layers x 1: each layer's age, newest first
 	int head          = 0;
 	int ringScale     = 1;
 	GLsizei clipW     = 0;
@@ -151,7 +176,14 @@ private:
 	int maxLayers     = 2048;
 	int reallocations = 0;
 	RingPlan lastPlan;
-	double lastDelayFrames = 0.0;
+	double lastDelaySeconds = 0.0;
+	std::vector< double > layerTime;///< the recording clock when each layer was written
+	std::vector< float > ages;
+	std::vector< long > layerCall;///< which ProcessOpenGL call wrote each layer (the harness's)
+	long calls = 0;
+	RecordSchedule schedule;
+	double recordClock = 0.0;
+	bool uncapped      = false;
 
 	FrameRate frameRate;
 	Drift drift;

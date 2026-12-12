@@ -2,6 +2,7 @@
 
 #include "Controls.h"
 
+#include <algorithm>
 #include <cmath>
 #include <cstdint>
 
@@ -11,9 +12,11 @@
     Nothing here touches GL, so all of it is checked by `dytest --offline`
     without a context. Three things:
 
-    **The frame rate.** The ring is indexed in frames and Depth is set in
-    seconds, so the plugin has to know how many frames a second the host is
-    giving it. FFGL does not say. `FrameRate` keeps the last 30 frame
+    **The frame rate.** Only the ring's plan uses it: how many layers History
+    needs at the host's rate, up to the recording rate (kRecordRate). Which
+    moment a pixel shows never depends on it -- every layer carries the time
+    it was written, and the delay is looked up by time (Delayline.cpp, the
+    `Ages` texture). FFGL does not say the host's rate. `FrameRate` keeps the last 30 frame
     intervals and takes the mean of those within half and one and a half
     times their median: the median throws out a stalled frame or a burst of
     two in a millisecond, and the mean of the rest is the span of those
@@ -94,7 +97,8 @@ struct RingPlan
 	bool driverBound   = false;
 };
 
-/// History seconds at `fps`, plus the frame being written, at the clip's
+/// History seconds at `fps` (the RECORDING rate: RecordingRate( host fps )),
+/// plus the frame being written, at the clip's
 /// size over `res`, within `budget` bytes and `maxLayers` layers, and never
 /// fewer than 2. A new ring is allocated with headroom -- a sixteenth and two
 /// frames more, within the same limits -- so a host whose frame rate wobbles
@@ -103,9 +107,61 @@ struct RingPlan
 RingPlan PlanRing( int clipWidth, int clipHeight, HistoryRes res, double historySeconds, double fps, int maxLayers,
                    double budget = kRingBudgetBytes );
 
-/// Depth in frames, as the shader uses it: Depth seconds, but never more than
-/// History, nor more than the ring holds behind the frame being written.
-double DelayFrames( double depthSeconds, double historySeconds, int layers, double fps );
+/// Depth as the shader uses it: seconds, never more than History. The shader
+/// also never reads past the oldest layer the ring holds.
+double DelaySeconds( double depthSeconds, double historySeconds );
+
+/// The most layers a second the ring records, whatever the host's rate. A
+/// 120 or 144 Hz host is recorded at 60 a second, so the ring's memory and
+/// its layer count do not depend on the display, and an estimate that wobbles
+/// above 60 changes nothing. The cost: the delayed picture moves at most 60
+/// times a second (Blend interpolates between those moments by their times).
+constexpr double kRecordRate = 60.0;
+
+/// The rate the ring records at, for a host at `fps`: the plan's rate.
+inline double RecordingRate( double fps )
+{
+	return fps < kRecordRate ? fps : kRecordRate;
+}
+
+/**
+    When to open a new layer. Every frame writes the newest layer: either a
+    new one (the ring advances) or the newest again (it is refreshed, and
+    its time moves on), so the newest layer is always the frame now. A new
+    one opens once the recording clock reaches a schedule that steps 1/R at
+    a time, a quarter of a step early at most -- so a 60 Hz host with a
+    couple of milliseconds of jitter opens one every frame, and a 118 or
+    144 Hz host one every second or third frame, averaging R. Two layers are
+    never opened less than half a step apart, and a stall catches up at
+    once rather than in a burst.
+*/
+class RecordSchedule
+{
+public:
+	/// The recording clock now: true to open a new layer.
+	bool Advance( double t )
+	{
+		const double step = 1.0 / kRecordRate;
+		if( !uncapped && t < next - 0.25 * step )
+			return false;
+		next = std::max( next + step, t + 0.75 * step );
+		return true;
+	}
+	/// A new ring, written at t.
+	void Restart( double t )
+	{
+		next = t + 1.0 / kRecordRate;
+	}
+	/// For the --negative control: every frame opens a layer.
+	void SetUncappedForTest( bool on )
+	{
+		uncapped = on;
+	}
+
+private:
+	double next   = 0.0;
+	bool uncapped = false;
+};
 
 /// Where Noise and Bands have drifted to. Noise slides in two dimensions, so
 /// each component is kept in [0, kLatticePeriod) on its own: reducing the

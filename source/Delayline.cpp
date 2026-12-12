@@ -242,6 +242,18 @@ bool DelaylinePlugin::ensureRing( const RingPlan& plan, GLsizei clipWidth, GLsiz
 			return false;
 		layers = std::max( 2, layers / 2 );
 	}
+	//The layers' ages, one texel each, for the delay pass to search.
+	if( agesTexture == 0 )
+		glGenTextures( 1, &agesTexture );
+	glBindTexture( GL_TEXTURE_2D, agesTexture );
+	glTexImage2D( GL_TEXTURE_2D, 0, GL_R32F, ring.Layers(), 1, 0, GL_RED, GL_FLOAT, nullptr );
+	glTexParameteri( GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST );
+	glTexParameteri( GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST );
+	glTexParameteri( GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE );
+	glTexParameteri( GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE );
+	glTexParameteri( GL_TEXTURE_2D, GL_TEXTURE_MAX_LEVEL, 0 );
+	glBindTexture( GL_TEXTURE_2D, 0 );
+
 	ringScale = plan.scale;
 	clipW     = clipWidth;
 	clipH     = clipHeight;
@@ -263,6 +275,21 @@ void DelaylinePlugin::writeLayer( GLint layer, const FFGLTextureStruct& source, 
 	writeShader.Set( "InputTexture", 0 );
 	setInt2( writeShader, "Size", static_cast< int >( source.Width ), static_cast< int >( source.Height ) );
 	writeShader.Set( "Scale", scale );
+	writeShader.Set( "Hooks", hooks );
+	quad.Draw();
+	unbindTextureUnits( 1 );
+}
+
+//---------------------------------------------------------------------------
+void DelaylinePlugin::writeLatest( const FFGLTextureStruct& source )
+{
+	ScopedFBOBinding fbo( latest.GetGLID(), ScopedFBOBinding::RB_REVERT );
+	glViewport( 0, 0, latest.GetWidth(), latest.GetHeight() );
+	ScopedShaderBinding shader( writeShader.GetGLID() );
+	bindUnit( 0, source.Handle );
+	writeShader.Set( "InputTexture", 0 );
+	setInt2( writeShader, "Size", static_cast< int >( source.Width ), static_cast< int >( source.Height ) );
+	writeShader.Set( "Scale", 1 );
 	writeShader.Set( "Hooks", hooks );
 	quad.Draw();
 	unbindTextureUnits( 1 );
@@ -332,6 +359,7 @@ FFResult DelaylinePlugin::ProcessOpenGL( ProcessOpenGLStruct* pgl )
 	//---------------------------------------------------------------------
 	// Time: the frame's interval feeds the frame-rate estimate and the drift.
 	//---------------------------------------------------------------------
+	++calls;
 	UpdateClock();
 	if( settledJump )
 	{
@@ -350,6 +378,13 @@ FFResult DelaylinePlugin::ProcessOpenGL( ProcessOpenGLStruct* pgl )
 	                              : static_cast< HistoryRes >( OptionIndex( params[ PT_HISTORY_RES ], static_cast< int >( HistoryRes::Count ) ) );
 	const double history = HistoryFromParam( params[ PT_HISTORY ] );
 	const bool frozen    = params[ PT_FREEZE ] >= 0.5f;
+	//The recording clock: the host's intervals, each to the microsecond (so
+	//a clock 499 million ms in and one at 0 sum to the same times), never a
+	//jump (the clock unit's vote settling, or a host's clock going back, is
+	//a frame of nothing), and stopped while frozen, so the ring takes up
+	//where it left off. Every layer's time is on this clock.
+	if( !frozen )
+		recordClock += std::round( dt * 1e6 ) / 1e6;
 
 	const double angle = AngleFromParam( params[ PT_ANGLE ] );
 	const double ax = std::cos( angle ), ay = std::sin( angle );
@@ -360,11 +395,18 @@ FFResult DelaylinePlugin::ProcessOpenGL( ProcessOpenGLStruct* pgl )
 	// ffglex::Scoped* binding clears to 0 on exit rather than restoring, and
 	// PassBuffer::Ensure allocates under one.
 	//---------------------------------------------------------------------
-	lastPlan   = PlanRing( width, height, res, history, fps, maxLayers );
+	lastPlan   = PlanRing( width, height, res, history, uncapped ? fps : RecordingRate( fps ), maxLayers );
 	bool fresh = false;
 	if( !ensureRing( lastPlan, width, height, fresh ) )
 	{
 		diag::error( "could not allocate the ring" );
+		return FF_FAIL;
+	}
+	//Freeze below Full keeps the last frame recorded at full size, so the
+	//detail key still shows a frozen still part of the picture sharp.
+	if( ringScale > 1 && !latest.Ensure( width, height, GL_RGBA8, PassBuffer::Sampling::Nearest ) )
+	{
+		diag::error( "could not allocate the latest frame" );
 		return FF_FAIL;
 	}
 	if( map == MapKind::Luma )
@@ -381,21 +423,49 @@ FFResult DelaylinePlugin::ProcessOpenGL( ProcessOpenGLStruct* pgl )
 	// 1. The ring. A new one is primed: every layer the clip as it is now, so
 	//    there is never black and never whatever memory the driver had --
 	//    including after a resize, when the frame being written is the first
-	//    of the new raster. Otherwise the clip goes in at the next layer,
-	//    unless Freeze holds the ring as it is.
+	//    of the new raster. Freeze holds the ring as it is.
+	//
+	//    Every layer carries the recording clock's time when it was written.
+	//    A primed ring is the same picture throughout, given times a
+	//    recording step apart. Otherwise a new layer opens at most
+	//    kRecordRate times a second (RecordSchedule), and on the frames in
+	//    between the newest layer is written again: it is always the clip
+	//    now, and the ring's memory does not grow with the host's rate.
 	//---------------------------------------------------------------------
+	const int layers = ring.Layers();
 	if( fresh )
 	{
 		head = 0;
-		for( GLint layer = 0; layer < ring.Layers(); ++layer )
+		layerTime.assign( static_cast< size_t >( layers ), 0.0 );
+		layerCall.assign( static_cast< size_t >( layers ), calls );
+		for( GLint layer = 0; layer < layers; ++layer )
+		{
 			if( !skipPrime || layer == head )
 				writeLayer( layer, source, ringScale );
+			const int back                              = ( head - layer + layers ) % layers;
+			layerTime[ static_cast< size_t >( layer ) ] = recordClock - back / kRecordRate;
+		}
+		schedule.Restart( recordClock );
 	}
 	else if( !frozen )
 	{
-		head = ( head + 1 ) % ring.Layers();
+		if( schedule.Advance( recordClock ) )
+			head = ( head + 1 ) % layers;
 		writeLayer( head, source, ringScale );
+		layerTime[ static_cast< size_t >( head ) ] = recordClock;
+		layerCall[ static_cast< size_t >( head ) ] = calls;
 	}
+	if( ringScale > 1 && ( fresh || !frozen ) )
+		writeLatest( source );
+
+	//The ages, newest first, for the delay pass's lookup.
+	ages.resize( static_cast< size_t >( layers ) );
+	for( int back = 0; back < layers; ++back )
+		ages[ static_cast< size_t >( back ) ] = static_cast< float >(
+			layerTime[ static_cast< size_t >( head ) ] - layerTime[ static_cast< size_t >( ( head - back + layers ) % layers ) ] );
+	glBindTexture( GL_TEXTURE_2D, agesTexture );
+	glTexSubImage2D( GL_TEXTURE_2D, 0, 0, 0, layers, 1, GL_RED, GL_FLOAT, ages.data() );
+	glBindTexture( GL_TEXTURE_2D, 0 );
 
 	if( map == MapKind::Luma )
 		buildLumaMap( ringScale );
@@ -404,7 +474,7 @@ FFResult DelaylinePlugin::ProcessOpenGL( ProcessOpenGLStruct* pgl )
 	// The map's geometry and the delay, in double, then handed over as floats.
 	//---------------------------------------------------------------------
 	const double depthSeconds = DepthSecondsFromParam( params[ PT_DEPTH ], sync, bpm );
-	lastDelayFrames           = DelayFrames( depthSeconds, history, ring.Layers(), fps );
+	lastDelaySeconds          = DelaySeconds( depthSeconds, history );
 
 	double lo = 1e300, hi = -1e300, farthest = 0.0;
 	const double cx = std::clamp( static_cast< double >( params[ PT_CENTRE_X ] ), 0.0, 1.0 ) * width;
@@ -433,16 +503,22 @@ FFResult DelaylinePlugin::ProcessOpenGL( ProcessOpenGLStruct* pgl )
 		//Every sampler gets a complete texture: Apple's driver logs one bound to
 		//nothing ("unloadable") even where the shader never reads it.
 		bindUnit( 2, map == MapKind::Luma ? lumaMap.TextureID() : source.Handle );
+		bindUnit( 3, agesTexture );
+		bindUnit( 4, ringScale > 1 ? latest.TextureID() : source.Handle );
 		delayShader.Set( "InputTexture", 0 );
 		delayShader.Set( "Ring", 1 );
 		delayShader.Set( "LumaMap", 2 );
+		delayShader.Set( "Ages", 3 );
+		delayShader.Set( "Latest", 4 );
+		delayShader.Set( "Frozen", frozen ? 1 : 0 );
+		delayShader.Set( "CountFps", static_cast< float >( fps ) );
 		setInt2( delayShader, "Size", width, height );
 		setInt2( delayShader, "ViewOrigin", hostViewport[ 0 ], hostViewport[ 1 ] );
 		setInt2( delayShader, "RingSize", ring.Width(), ring.Height() );
 		delayShader.Set( "Scale", ringScale );
 		delayShader.Set( "Layers", static_cast< int >( ring.Layers() ) );
 		delayShader.Set( "Head", head );
-		delayShader.Set( "DelayFrames", static_cast< float >( lastDelayFrames ) );
+		delayShader.Set( "DelaySeconds", static_cast< float >( lastDelaySeconds ) );
 		delayShader.Set( "MapIndex", static_cast< int >( map ) );
 		delayShader.Set( "BlendFrames", params[ PT_BLEND ] >= 0.5f ? 1 : 0 );
 		delayShader.Set( "InvertMap", params[ PT_INVERT ] >= 0.5f ? 1 : 0 );
@@ -458,6 +534,8 @@ FFResult DelaylinePlugin::ProcessOpenGL( ProcessOpenGLStruct* pgl )
 		delayShader.Set( "MixAmount", std::clamp( params[ PT_MIX ], 0.0f, 1.0f ) );
 		delayShader.Set( "Hooks", hooks );
 		quad.Draw();
+		bindUnit( 4, 0 );
+		bindUnit( 3, 0 );
 		bindUnit( 2, 0 );
 		bindArrayUnit( 1, 0 );
 		bindUnit( 0, 0 );
@@ -474,6 +552,10 @@ FFResult DelaylinePlugin::DeInitGL()
 	delayShader.FreeGLResources();
 	quad.Release();
 	ring.Destroy();
+	if( agesTexture != 0 )
+		glDeleteTextures( 1, &agesTexture );
+	agesTexture = 0;
+	latest.Destroy();
 	lumaMap.Destroy();
 	lumaSpare.Destroy();
 	clipW = clipH = 0;
