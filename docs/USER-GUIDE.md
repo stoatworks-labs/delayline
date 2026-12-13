@@ -21,8 +21,9 @@ figure walking right to left and waving. Rendered by the harness, not captured f
 > released), and early days. It has been loaded into **Resolume Arena 7.29.0 on a Mac** and
 > driven there over Arena's REST API: one ring of 257 MB at the defaults, allocated once at
 > Arena's ~120 fps; Freeze holding bit for bit; the delay reaching each row at 1.503 s a frame
-> height against Depth 1.50; and every control acting in Arena's output. It hasn't yet been
-> loaded into Resolume on Windows.
+> height against Depth 1.50; and every control acting in Arena's output. On Windows, in Arena
+> 7.27.1 on software rendering (the fleet's Arena gate), it loads, registers, shows its
+> controls as declared and renders, with Arena's log clean.
 > Everything else is measured offline on an Apple Silicon Mac, by a harness that drives the
 > plugin's own class in a headless GL context: every pixel shows the moment its delay names,
 > judged by the host's own timestamps, for all eight maps at every History Res, at 60, 118 and

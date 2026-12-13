@@ -340,7 +340,8 @@ them. That run exits 1 on purpose.
   there found the two bugs above: one 257 MB ring at ~120 fps with no reallocation,
   Freeze bit-static on four maps, the delay at 1.503 s a frame height against Depth
   1.50, every control live (README, Status). Not tried: a live camera, Avenue, other
-  GPUs, Windows (the Windows build compiles in CI; not yet loaded in Resolume).
+  GPUs, a real Windows GPU (the win-lab Arena gate, 7.27.1 on llvmpipe, passes 8 with
+  2 skipped: every control is inert over its still carrier).
 - Not in 0.1.x: the second-input delay map (mixer), audio-driven delay, OpenFX, the
   browser demo.
 - Not built: a ring that keeps its contents across a History change (it reprimes);

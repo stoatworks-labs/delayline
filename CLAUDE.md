@@ -105,7 +105,8 @@ lookup, the detail key, the frame-rate estimate or the drift.
 - 0.1.0 was run in Arena 7.29.0 on this Mac by Allan (2026-12-12, over REST): 118 fps,
   a 601 MB ring and 3 reallocations at the defaults, and a shimmering Freeze. 0.1.1
   (sampling by time, the 60 a second cap) is the fix, confirmed in Arena 7.29.0 on
-  this Mac the same day (README, Status). Windows compiles in CI; never loaded there.
+  this Mac the same day (README, Status). Windows: the win-lab Arena gate passes (8
+  passed, 2 skipped; the carrier is a still, so the controls can't act there).
 - Not in 0.1.x: a second input as the delay map (Resolume mixer), audio-driven delay,
   OpenFX, the browser demo.
 

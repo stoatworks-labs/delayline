@@ -57,6 +57,14 @@ macOS builds are signed and notarised and open normally. The Windows builds are 
 
 <!-- downloads:end -->
 
+## Video
+
+> **Photosensitivity warning:** at some settings this effect can turn a clip's flashes into
+> more flashes. Measured frame by frame, nothing in the video goes over three flashes a
+> second.
+
+[![Delayline: every pixel on its own delay line, for Resolume](docs/video-thumb.png)](https://www.youtube.com/watch?v=T2hfZwTe0ic)
+
 ## The one idea
 
 **Every pixel is its own camera, and each camera is running late by a different amount.**
@@ -123,8 +131,8 @@ History 2 s at Half.
 ## Status
 
 **v0.1.1, 2026-12-12, the first release** (0.1.0 was never released). Measured offline on one
-Mac, and in Arena 7.29.0 on the same Mac. The Windows build compiles in CI and has not
-yet been loaded into Resolume.
+Mac, and in Arena 7.29.0 on the same Mac; on Windows, through the fleet's Arena gate in
+Arena 7.27.1 (below).
 
 ### What Arena found in 0.1.0, and what 0.1.1 changes
 
@@ -168,6 +176,21 @@ snapshots:
   and Bands), Map Smooth, Drift and Mix; History and History Res by the ring they
   allocate. All 20 parameters as declared, every default as the harness lists it.
 - Nothing from Delayline in Arena's log.
+
+### In Resolume Arena 7.27.1, on Windows (the win-lab gate, 2026-12-13)
+
+The fleet's Arena gate (plugin-bench `arena/arenaprobe.py`, expectations in
+`expect/delayline.json`) ran the release workflow's Windows build of 1597c2e, whose
+code is the tag's, in Arena 7.27.1 on win-lab: a VM with software rendering
+(llvmpipe), no GPU and no sound device. **8 passed, 0 failed, 2 skipped**: the DLL
+loads and registers as `SW Delayline` (DY01, an effect), it is in Arena's effect
+list, its 22 controls (with Arena's Opacity) match their names, order, types, ranges
+and defaults, the two names at the 16-character limit are whole, it renders (frame
+std 87.4, the carrier through it unchanged), Arena's log is clean, and Arena
+survived. The per-control check is skipped, honestly: the gate's carrier is a still
+picture, and a delay line over a still is the still, so no control can change it
+there (`--static` covers that offline; the Mac run above covers the controls).
+Nothing about speed or a real Windows GPU.
 
 ### Measured offline, on macOS
 
@@ -245,7 +268,7 @@ History is a set-and-leave control. macOS figures only.
 The fixes above were measured against a synthetic host and then confirmed once in Arena
 7.29.0 on this Mac (above). Nobody has seen how Sync follows Arena's transport, what a GPU
 other than this Mac's makes of it, or what a 1 GiB ring does next to Resolume's own memory.
-The Windows build compiles in CI; it has not yet been loaded into Resolume.
+On Windows it has only run on software rendering, over a still picture.
 
 Not in 0.1.x:
 
