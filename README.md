@@ -25,6 +25,38 @@ test clip, 4 s in at 60 fps, with the defaults: Vertical, Depth 1.5 s. The figur
 walking right to left and waving; the clip without the effect is
 [`docs/looks/clip.png`](docs/looks/clip.png).</sub>
 
+<!-- downloads:start -->
+
+## Download
+
+**[v0.1.1](https://github.com/stoatworks-labs/delayline/releases/tag/v0.1.1)** — prebuilt for macOS and Windows. Pick your platform:
+
+<details>
+<summary><b>macOS</b> — Universal (Apple Silicon + Intel)</summary>
+
+| Build | Download | Size |
+| --- | --- | --- |
+| Universal (Apple Silicon + Intel) · .dmg disk image | [`delayline-0.1.1-macos-universal.dmg`](https://github.com/stoatworks-labs/delayline/releases/download/v0.1.1/delayline-0.1.1-macos-universal.dmg) | 228 KB |
+| Universal (Apple Silicon + Intel) · .zip archive | [`delayline-macos-universal.zip`](https://github.com/stoatworks-labs/delayline/releases/latest/download/delayline-macos-universal.zip) | 187 KB |
+
+</details>
+
+<details>
+<summary><b>Windows</b> — x64</summary>
+
+| Build | Download | Size |
+| --- | --- | --- |
+| x64 · .exe installer | [`delayline-0.1.1-windows-x86_64-setup.exe`](https://github.com/stoatworks-labs/delayline/releases/download/v0.1.1/delayline-0.1.1-windows-x86_64-setup.exe) | 251 KB |
+| x64 · .zip archive | [`delayline-windows-x86_64.zip`](https://github.com/stoatworks-labs/delayline/releases/latest/download/delayline-windows-x86_64.zip) | 122 KB |
+
+</details>
+
+All builds, checksums and release notes: [github.com/stoatworks-labs/delayline/releases](https://github.com/stoatworks-labs/delayline/releases).
+
+macOS builds are signed and notarised and open normally. The Windows builds are unsigned, so SmartScreen warns once.
+
+<!-- downloads:end -->
+
 ## The one idea
 
 **Every pixel is its own camera, and each camera is running late by a different amount.**
