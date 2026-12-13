@@ -128,6 +128,18 @@ Noise and Bands keep drifting over a frozen past if Drift isn't 0.
 **Mix** fades back to the clip. At 0 the output is the clip exactly, alpha included. The output's
 alpha is the delayed alpha, so a keyed figure's melted copy stays keyed.
 
+### Flashing
+
+Delayline adds no light of its own, but it can turn a clip's flashes into more flashes.
+Broadcast and web guidance for photosensitive epilepsy draws the line at three flashes a
+second over a large part of the picture. Measured on all 33 of Resolume's demo clips, the
+defaults never crossed it. Three things did on some clips: **Quantise** with **Blend** off
+(each strip a hard copy of a different moment, so one flash in the clip becomes one per strip
+as it passes down: a clip at 3 flashes a second came out at 6), **Luma** at a long Depth with
+Quantise, and **Bands** with **Drift** at its top (moving bands sweep the delays past every
+point). On a clip that already flashes, keep Blend on, Quantise off and Drift low if your
+audience might include people with photosensitive epilepsy.
+
 ---
 
 ## Recipes
@@ -227,6 +239,7 @@ Windows  %LOCALAPPDATA%\delayline\logs\delayline.YYYY-MM-DD.log
 - **On a host faster than 60 fps**, the delayed parts of the picture move 60 times a second;
   the undelayed part is always the clip now.
 - **Sync** hasn't been watched against Arena's transport.
+- **It can multiply a clip's flashes**: see *Flashing* under the Output group.
 - **No second input as the delay map**, no audio-driven delay, no OpenFX version and no browser
   demo.
 - **Never in front of a live camera**, never in Avenue, never through a whole show. What a 1 GiB

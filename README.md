@@ -222,6 +222,11 @@ Not in 0.1.x:
 - OpenFX.
 - The browser demo.
 
+**Flashing.** Delayline adds no light of its own, but it can multiply a clip's
+flashes. On Resolume's 33 demo clips the defaults never crossed three flashes a
+second; Quantise with Blend off, Luma at a long Depth with Quantise, and Bands with
+Drift at its top did on some. The guide has the details.
+
 AGENTS.md lists what else is assumed.
 
 The [user guide](docs/USER-GUIDE.md) ([on the site](https://stoatworks-labs.com/software/delayline/guide/))
